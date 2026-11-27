@@ -9,5 +9,15 @@ terraform {
       source  = "terraform-provider-openstack/openstack"
       version = "3.4.0"
     }
+
+    twc = {
+      source  = "timeweb-cloud/timeweb-cloud"
+      version = "1.8.4"
+    }
+
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
   }
 }

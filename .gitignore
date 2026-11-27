@@ -3,3 +3,9 @@
 node_modules/
 dist/
 /app/bin/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan

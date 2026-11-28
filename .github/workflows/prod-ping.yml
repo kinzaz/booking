@@ -1,0 +1,35 @@
+name: Prod Ansible ping
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ansible
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install ansible-core
+
+      - name: Ping prod
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/prod_key"
+          vault="$RUNNER_TEMP/prod_vault_pass"
+          trap 'rm -f "$key" "$vault"' EXIT
+          printf '%s\n' "${SSH_KEY:?Missing PROD_SSH_KEY}" > "$key"
+          printf '%s\n' "${VAULT_PASSWORD:?Missing ANSIBLE_VAULT_PASSWORD}" > "$vault"
+          "$RUNNER_TEMP/ansible/bin/ansible" prod -i infra/ansible/inventory.prod.yml \
+            --private-key "$key" --vault-password-file "$vault" \
+            --ssh-common-args="-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/infra/ansible/prod_known_hosts" \
+            -m ansible.builtin.ping

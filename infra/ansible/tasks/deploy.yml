@@ -1,0 +1,51 @@
+- name: Подготовить Docker
+  ansible.builtin.import_tasks: docker.yml
+
+- name: Войти в Selectel Container Registry для скачивания образов
+  community.docker.docker_login:
+    registry_url: cr.selcloud.ru
+    username: "{{ vault_selectel_registry_username }}"
+    password: "{{ vault_selectel_registry_password }}"
+    state: present
+  no_log: true
+
+- name: Создать каталог приложения
+  ansible.builtin.file:
+    path: "{{ tickets_dir }}"
+    state: directory
+    mode: '0750'
+
+- name: Скопировать конфигурацию Compose
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/{{ tickets_compose_file }}"
+    dest: "{{ tickets_dir }}/compose.yaml"
+    mode: '0644'
+
+- name: Скопировать конфигурацию Nginx
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/nginx.conf"
+    dest: "{{ tickets_dir }}/nginx.conf"
+    mode: '0644'
+
+- name: Записать пароль PostgreSQL в файл окружения Compose
+  ansible.builtin.copy:
+    dest: "{{ tickets_dir }}/.env"
+    content: |
+      {{ tickets_password_variable }}={{ vault_postgres_password }}
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  diff: false
+
+- name: Запустить frontend и его зависимости
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - frontend
+      - worker
+    state: present
+    wait: true
+  environment:
+    API_IMAGE: "{{ api_image | default('') }}"
+    FRONTEND_IMAGE: "{{ frontend_image | default('') }}"

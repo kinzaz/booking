@@ -1,0 +1,5 @@
+prod:
+  hosts:
+    tickets-prod:
+      ansible_host: tickets-iac.test-stand.fun
+      ansible_user: root

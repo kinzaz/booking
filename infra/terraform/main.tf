@@ -12,10 +12,10 @@ output "lab_private_ip" {
 }
 
 output "ansible_inventory" {
-  description = "Ansible inventory for the Terraform lab VM"
+  description = "Ansible inventory for the production VM"
 
   value = yamlencode({
-    terraform_lab = {
+    prod = {
       hosts = {
         (openstack_compute_instance_v2.lab.name) = {
           ansible_host = openstack_networking_floatingip_v2.lab.address

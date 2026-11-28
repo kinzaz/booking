@@ -1,0 +1,3 @@
+tickets_dir: /opt/tickets-prod
+tickets_compose_file: compose.prod.yaml
+tickets_password_variable: PROD_POSTGRES_PASSWORD

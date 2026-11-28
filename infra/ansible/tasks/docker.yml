@@ -1,0 +1,14 @@
+- name: Установить Docker Engine и плагин Compose из репозитория Ubuntu
+  ansible.builtin.apt:
+    name:
+      - docker.io
+      - docker-compose-v2
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Запустить Docker и включить автозапуск
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true

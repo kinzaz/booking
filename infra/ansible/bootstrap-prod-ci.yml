@@ -1,0 +1,10 @@
+- name: Настроить доступ GitHub Actions к prod
+  hosts: prod
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Добавить публичный ключ prod в authorized_keys
+      ansible.builtin.lineinfile:
+        path: /root/.ssh/authorized_keys
+        line: "{{ lookup('ansible.builtin.file', prod_ci_public_key_file) }}"
+        state: present

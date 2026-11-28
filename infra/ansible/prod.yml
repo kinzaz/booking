@@ -1,0 +1,14 @@
+- name: Подготовить prod в Selectel
+  hosts: prod
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Проверить digest образа API для prod
+      ansible.builtin.assert:
+        that:
+          - api_image | default('') is match('^cr[.]selcloud[.]ru/tickets-lab/tickets-api@sha256:[0-9a-f]{64}$')
+        fail_msg: Требуется digest образа API из staging-релиза.
+
+    - name: Развернуть приложение
+      ansible.builtin.import_tasks: tasks/deploy.yml

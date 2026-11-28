@@ -19,6 +19,8 @@ services:
     build:
       context: ../app
       target: api
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
     environment:
       DATABASE_URL: postgres://tickets:tickets@postgres:5432/tickets?sslmode=disable
       BOOKING_TTL: ${BOOKING_TTL:-15m}
@@ -43,7 +45,10 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ../app/frontend
+    build:
+      context: ../app/frontend
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
     volumes:

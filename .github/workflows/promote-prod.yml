@@ -1,0 +1,65 @@
+name: Promote staging release to prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID успешного запуска Pull request CI на master
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: tickets-prod-deploy
+    steps:
+      - name: Verify release origin
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -er '
+            select(.path == ".github/workflows/pr-ci.yml" and .event == "push" and
+              .head_branch == "master" and .conclusion == "success") | .head_sha')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: staging-release
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/release
+
+      - name: Deploy verified release
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/prod-key"
+          vault="$RUNNER_TEMP/vault-pass"
+          trap 'rm -f "$key" "$vault"' EXIT
+          printf '%s\n' "${SSH_KEY:?}" > "$key"
+          printf '%s\n' "${VAULT_PASSWORD:?}" > "$vault"
+          manifest="$RUNNER_TEMP/release/release.json"
+          jq -e 'keys == ["api_image","frontend_image","worker_image"]' "$manifest"
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install ansible-core
+          "$RUNNER_TEMP/ansible/bin/ansible-galaxy" collection install -r infra/ansible/requirements.yml
+          ssh_args="-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/infra/ansible/prod_known_hosts"
+          ansible_args=(-i infra/ansible/inventory.prod.yml --private-key "$key" --vault-password-file "$vault" --ssh-common-args="$ssh_args")
+          "$RUNNER_TEMP/ansible/bin/ansible-playbook" "${ansible_args[@]}" infra/ansible/prod.yml -e "@$manifest"
+          "$RUNNER_TEMP/ansible/bin/ansible" prod "${ansible_args[@]}" -m ansible.builtin.uri -a 'url=http://127.0.0.1:8080/ready status_code=200'
+          jq -r 'to_entries[] | "- \(.key): \(.value)"' "$manifest" >> "$GITHUB_STEP_SUMMARY"

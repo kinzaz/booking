@@ -9,6 +9,7 @@
 body { margin: 0; }
 a { color: inherit; }
 .wrap { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
+.release-version { border-top: 1px solid #c8cec0; padding-block: 16px; color: #485143; font-size: .875rem; }
 .top { border-bottom: 1px solid #dcdfd4; }
 .nav { display: flex; align-items: center; justify-content: space-between; min-height: 64px; }
 .brand { font-size: 1.55rem; font-weight: 800; text-decoration: none; letter-spacing: -.06em; }

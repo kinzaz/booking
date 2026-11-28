@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   check:
+    env:
+      APP_VERSION: ${{ github.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +33,9 @@ jobs:
 
       - name: Start booking worker
         run: docker compose -f deploy/compose.yaml up -d --build --wait worker
+
+      - name: Check API version through Nginx
+        run: curl -fsS http://127.0.0.1:8080/api/version | jq -e --arg sha "$GITHUB_SHA" '.version == $sha'
 
       - name: Check booking through Nginx
         run: bash deploy/smoke.sh
@@ -128,6 +133,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: check
     outputs:
+      frontend_image: ${{ steps.publish_frontend.outputs.frontend_image }}
+      worker_image: ${{ steps.publish_worker.outputs.worker_image }}
       api_image: ${{ steps.publish_api.outputs.api_image }}
     environment: staging
     runs-on: ubuntu-latest
@@ -185,6 +192,7 @@ jobs:
           printf 'api_image=%s@%s\n' "$IMAGE_URI" "$digest" >> "$GITHUB_OUTPUT"
 
       - name: Publish frontend and record digest
+        id: publish_frontend
         env:
           IMAGE_URI: cr.selcloud.ru/${{ vars.SELECTEL_REGISTRY }}/tickets-frontend
         shell: bash
@@ -205,8 +213,10 @@ jobs:
           fi
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'Commit `%s` → `%s@%s`\n' "$GITHUB_SHA" "$IMAGE_URI" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'frontend_image=%s@%s\n' "$IMAGE_URI" "$digest" >> "$GITHUB_OUTPUT"
 
       - name: Publish worker and record digest
+        id: publish_worker
         env:
           IMAGE_URI: cr.selcloud.ru/${{ vars.SELECTEL_REGISTRY }}/tickets-worker
         shell: bash
@@ -227,12 +237,33 @@ jobs:
           fi
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'Commit `%s` → `%s@%s`\n' "$GITHUB_SHA" "$IMAGE_URI" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'worker_image=%s@%s\n' "$IMAGE_URI" "$digest" >> "$GITHUB_OUTPUT"
 
   deploy_staging:
-    name: Deploy published API to staging
+    name: Deploy published release to staging
     needs: publish
     uses: ./.github/workflows/staging-ping.yml
     secrets: inherit
     with:
       apply: true
       api_image: ${{ needs.publish.outputs.api_image }}
+      frontend_image: ${{ needs.publish.outputs.frontend_image }}
+      worker_image: ${{ needs.publish.outputs.worker_image }}
+
+  record_release:
+    needs: [publish, deploy_staging]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record release verified on staging
+        env:
+          API: ${{ needs.publish.outputs.api_image }}
+          FRONTEND: ${{ needs.publish.outputs.frontend_image }}
+          WORKER: ${{ needs.publish.outputs.worker_image }}
+        run: |
+          jq -n --arg api "$API" --arg frontend "$FRONTEND" --arg worker "$WORKER" \
+            '{api_image:$api, frontend_image:$frontend, worker_image:$worker}' > release.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-release
+          path: release.json
+          overwrite: true

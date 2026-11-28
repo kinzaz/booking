@@ -4,11 +4,13 @@
   gather_facts: false
 
   tasks:
-    - name: Проверить digest образа API для prod
+    - name: Проверить digest образов для prod
       ansible.builtin.assert:
         that:
-          - api_image | default('') is match('^cr[.]selcloud[.]ru/tickets-lab/tickets-api@sha256:[0-9a-f]{64}$')
-        fail_msg: Требуется digest образа API из staging-релиза.
+          - vars.get(item ~ '_image', '') is match('^cr[.]selcloud[.]ru/tickets-lab/tickets-' ~ item ~ '@sha256:[0-9a-f]{64}$')
+        fail_msg: Требуется digest образов из staging-релиза.
+
+      loop: [api, frontend, worker]
 
     - name: Развернуть приложение
       ansible.builtin.import_tasks: tasks/deploy.yml

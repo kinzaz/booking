@@ -169,6 +169,9 @@ function App() {
           )}
         </section>
       </main>
+      <footer className="wrap release-version">
+        Версия <code title={import.meta.env.VITE_APP_VERSION}>{(import.meta.env.VITE_APP_VERSION || 'dev').slice(0, 12)}</code>
+      </footer>
     </>
   );
 }

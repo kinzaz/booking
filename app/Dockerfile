@@ -5,7 +5,8 @@ RUN go mod download
 COPY api ./api
 COPY worker ./worker
 COPY internal ./internal
-RUN CGO_ENABLED=0 go build -o /out/api ./api && CGO_ENABLED=0 go build -o /out/worker ./worker
+ARG APP_VERSION=dev
+RUN CGO_ENABLED=0 go build -ldflags="-X main.version=${APP_VERSION}" -o /out/api ./api && CGO_ENABLED=0 go build -o /out/worker ./worker
 
 FROM alpine:3.22 AS api
 COPY --from=build /out/api /usr/local/bin/api

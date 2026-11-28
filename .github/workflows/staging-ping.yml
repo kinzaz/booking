@@ -10,6 +10,12 @@ on:
       api_image:
         type: string
         required: true
+      frontend_image:
+        type: string
+        required: true
+      worker_image:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       apply:
@@ -18,6 +24,12 @@ on:
         default: false
       api_image:
         description: "Полный адрес образа API с @sha256 для этого запуска"
+        type: string
+        required: false
+      frontend_image:
+        type: string
+        required: false
+      worker_image:
         type: string
         required: false
   push:
@@ -29,6 +41,7 @@ permissions:
 jobs:
   ping:
     runs-on: ubuntu-latest
+    concurrency: tickets-staging-deploy
     environment: staging
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +80,8 @@ jobs:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
           KNOWN_HOSTS: ${{ vars.STAGING_KNOWN_HOSTS }}
           APPLY: ${{ inputs.apply || false }}
+          FRONTEND_IMAGE: ${{ inputs.frontend_image }}
+          WORKER_IMAGE: ${{ inputs.worker_image }}
           API_IMAGE: ${{ inputs.api_image }}
         run: |
           umask 077
@@ -84,13 +99,14 @@ jobs:
             mode=()
           fi
           image_args=()
-          if [[ -n "$API_IMAGE" ]]; then
-            if [[ ! "$API_IMAGE" =~ ^cr\.selcloud\.ru/tickets-lab/tickets-api@sha256:[0-9a-f]{64}$ ]]; then
-              echo "Ожидается образ tickets-api из tickets-lab с полным digest sha256" >&2
-              exit 1
+          for service in api frontend worker; do
+            variable="${service^^}_IMAGE"
+            image=${!variable}
+            if [[ -n "$image" ]]; then
+              [[ "$image" =~ ^cr\.selcloud\.ru/tickets-lab/tickets-${service}@sha256:[0-9a-f]{64}$ ]] || exit 1
+              image_args+=(-e "${service}_image=$image")
             fi
-            image_args=(-e "api_image=$API_IMAGE")
-          fi
+          done
           "$RUNNER_TEMP/ansible/bin/ansible-playbook" \
             -i infra/ansible/inventory.ini infra/ansible/site.yml \
             --private-key "$key" \
@@ -107,7 +123,7 @@ jobs:
               -i "$key" "$host_vars" 'cd /opt/tickets-staging && bash -se' <<'REMOTE'
           tmp=$(mktemp .last-good-release.XXXXXX)
           trap 'rm -f "$tmp"' EXIT
-          for service in api frontend; do
+          for service in api frontend worker; do
             container=$(docker compose ps -q "$service")
             image=$(docker inspect --format '{{.Config.Image}}' "$container")
             [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]

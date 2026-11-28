@@ -73,8 +73,13 @@ func run() error {
 	}
 }
 
+var version = "dev"
+
 func routes(db *sql.DB, ttl time.Duration) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
+		jsonResponse(w, http.StatusOK, map[string]string{"version": version})
+	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, map[string]string{"status": "ok"})
 	})

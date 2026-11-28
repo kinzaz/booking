@@ -31,6 +31,11 @@
   ansible.builtin.copy:
     dest: "{{ tickets_dir }}/.env"
     content: |
+      {% for service in ['api', 'frontend', 'worker'] %}
+      {% if vars.get(service ~ '_image') %}
+      {{ service | upper }}_IMAGE={{ vars[service ~ '_image'] }}
+      {% endif %}
+      {% endfor %}
       {{ tickets_password_variable }}={{ vault_postgres_password }}
     owner: root
     group: root
@@ -49,3 +54,4 @@
   environment:
     API_IMAGE: "{{ api_image | default('') }}"
     FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
+    WORKER_IMAGE: "{{ worker_image | default('') }}"

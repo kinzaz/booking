@@ -31,7 +31,7 @@ services:
       retries: 15
 
   worker:
-    image: cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9
+    image: "${WORKER_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9}"
     environment:
       DATABASE_URL: "postgres://tickets:${PROD_POSTGRES_PASSWORD:?задай PROD_POSTGRES_PASSWORD}@postgres:5432/tickets?sslmode=disable"
     depends_on:

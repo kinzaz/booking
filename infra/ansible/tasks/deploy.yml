@@ -38,7 +38,7 @@
       {% endfor %}
       {{ tickets_password_variable }}={{ vault_postgres_password }}
       {% if tickets_separate_migrations | default(false) %}
-      PROD_POSTGRES_APP_PASSWORD={{ vault_postgres_app_password }}
+      {{ tickets_app_password_variable }}={{ vault_postgres_app_password }}
       {% endif %}
     owner: root
     group: root

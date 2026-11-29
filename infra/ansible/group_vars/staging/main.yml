@@ -1,3 +1,5 @@
 tickets_dir: /opt/tickets-staging
 tickets_compose_file: compose.staging.yaml
 tickets_password_variable: POSTGRES_PASSWORD
+tickets_separate_migrations: true
+tickets_app_password_variable: STAGING_POSTGRES_APP_PASSWORD

@@ -69,6 +69,32 @@
     - tickets_separate_migrations | default(false)
     - not ansible_check_mode
 
+- name: Настроить роли и права приложения в PostgreSQL
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - exec
+      - -T
+      - postgres
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - -U
+      - tickets
+      - -d
+      - tickets
+    chdir: "{{ tickets_dir }}"
+    stdin: |
+      BEGIN;
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../deploy/postgres/runtime-grants.sql') }}
+      ALTER ROLE tickets_app PASSWORD '{{ vault_postgres_app_password | replace("'", "''") }}';
+      COMMIT;
+  no_log: true
+  when:
+    - tickets_separate_migrations | default(false)
+    - not ansible_check_mode
+
 - name: Запустить frontend и его зависимости
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"

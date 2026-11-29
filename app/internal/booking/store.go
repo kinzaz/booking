@@ -109,7 +109,7 @@ func runSQL(ctx context.Context, tx *sql.Tx, name string) error {
 }
 
 func Events(ctx context.Context, db *sql.DB) ([]Event, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,title,category,COALESCE(venue_name, venue),description,starts_at,remaining
+	rows, err := db.QueryContext(ctx, `SELECT id,title,category,venue_name,description,starts_at,remaining
 	FROM events WHERE starts_at > now() ORDER BY starts_at, id`)
 	if err != nil {
 		return nil, err

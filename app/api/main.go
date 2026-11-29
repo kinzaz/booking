@@ -45,11 +45,17 @@ func run() error {
 	}
 	defer db.Close()
 
-	migration, cancel := context.WithTimeout(ctx, 30*time.Second)
-	err = booking.Migrate(migration, db, os.Getenv("SEED_DEMO") == "true")
-	cancel()
-	if err != nil {
-		return err
+	migrateOnly := len(os.Args) == 2 && os.Args[1] == "migrate"
+	if migrateOnly || os.Getenv("RUN_MIGRATIONS") != "false" {
+		migration, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = booking.Migrate(migration, db, os.Getenv("SEED_DEMO") == "true")
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+	if migrateOnly {
+		return nil
 	}
 
 	addr := os.Getenv("HTTP_ADDR")

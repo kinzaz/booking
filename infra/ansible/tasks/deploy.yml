@@ -37,11 +37,37 @@
       {% endif %}
       {% endfor %}
       {{ tickets_password_variable }}={{ vault_postgres_password }}
+      {% if tickets_separate_migrations | default(false) %}
+      PROD_POSTGRES_APP_PASSWORD={{ vault_postgres_app_password }}
+      {% endif %}
     owner: root
     group: root
     mode: '0600'
   no_log: true
   diff: false
+
+- name: Подготовить PostgreSQL для миграций
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - postgres
+    state: present
+    wait: true
+  when: tickets_separate_migrations | default(false)
+
+- name: Применить миграции отдельным процессом
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - run
+      - --rm
+      - --no-deps
+      - migrate
+    chdir: "{{ tickets_dir }}"
+  when:
+    - tickets_separate_migrations | default(false)
+    - not ansible_check_mode
 
 - name: Запустить frontend и его зависимости
   community.docker.docker_compose_v2:

@@ -15,12 +15,24 @@ services:
       timeout: 3s
       retries: 15
 
+  migrate:
+    image: "${API_IMAGE:?задай API_IMAGE}"
+    profiles: ["migration"]
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: "postgres://tickets:${PROD_POSTGRES_PASSWORD:?задай PROD_POSTGRES_PASSWORD}@postgres:5432/tickets?sslmode=disable"
+      SEED_DEMO: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     image: "${API_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-api@sha256:05093681f16585bc3a952881633096a3197b551f266e5d6c784a3b1e729ceb1f}"
     environment:
-      DATABASE_URL: "postgres://tickets:${PROD_POSTGRES_PASSWORD:?задай PROD_POSTGRES_PASSWORD}@postgres:5432/tickets?sslmode=disable"
+      DATABASE_URL: "postgres://tickets_app:${PROD_POSTGRES_APP_PASSWORD:?задай PROD_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
       BOOKING_TTL: ${BOOKING_TTL:-15m}
       SEED_DEMO: "false"
+      RUN_MIGRATIONS: "false"
     depends_on:
       postgres:
         condition: service_healthy
@@ -33,7 +45,7 @@ services:
   worker:
     image: "${WORKER_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9}"
     environment:
-      DATABASE_URL: "postgres://tickets:${PROD_POSTGRES_PASSWORD:?задай PROD_POSTGRES_PASSWORD}@postgres:5432/tickets?sslmode=disable"
+      DATABASE_URL: "postgres://tickets_app:${PROD_POSTGRES_APP_PASSWORD:?задай PROD_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
     depends_on:
       api:
         condition: service_healthy

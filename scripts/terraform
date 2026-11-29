@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Run project Terraform with local credentials."""
+import getpass
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parent.parent
+credentials = root / ".terraform-credentials.json"
+secret_names = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "OS_PASSWORD", "TWC_TOKEN")
+
+if sys.argv[1:] == ["configure"]:
+    values = {}
+    for name in secret_names:
+        value = getpass.getpass(f"{name}: ")
+        if not value:
+            sys.exit(f"Пустое значение {name}. Настройка прервана.")
+        values[name] = value
+    descriptor = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.chmod(credentials, 0o600)
+    with os.fdopen(descriptor, "w") as stream:
+        json.dump(values, stream)
+    print("Credentials сохранены. Теперь запускай scripts/terraform plan.")
+    sys.exit(0)
+
+if not credentials.exists():
+    sys.exit("Сначала выполни scripts/terraform configure.")
+if credentials.stat().st_mode & 0o077:
+    sys.exit("Ограничь права: chmod 600 .terraform-credentials.json")
+with credentials.open() as stream:
+    values = json.load(stream)
+if any(not values.get(name) for name in secret_names):
+    sys.exit("Credentials неполные. Выполни scripts/terraform configure.")
+
+environment = os.environ.copy()
+environment.update({
+    "OS_AUTH_URL": "https://cloud.api.selcloud.ru/identity/v3/",
+    "OS_USER_DOMAIN_NAME": "274400",
+    "OS_PROJECT_ID": "f272d78374a04f50a9bbcc6214873c21",
+    "OS_REGION_NAME": "ru-3",
+    "OS_USERNAME": "terraform-lab",
+})
+environment.update({name: values[name] for name in secret_names})
+for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN"):
+    environment.pop(name, None)
+result = subprocess.run(
+    ["terraform", f"-chdir={root / 'infra/terraform'}", *sys.argv[1:]],
+    env=environment,
+)
+sys.exit(result.returncode)

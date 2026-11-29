@@ -9,3 +9,5 @@ dist/
 *.tfstate
 *.tfstate.*
 *.tfplan
+# Local Terraform credentials
+/.terraform-credentials.json

@@ -103,7 +103,10 @@ jobs:
             variable="${service^^}_IMAGE"
             image=${!variable}
             if [[ -n "$image" ]]; then
-              [[ "$image" =~ ^cr\.selcloud\.ru/tickets-lab/tickets-${service}@sha256:[0-9a-f]{64}$ ]] || exit 1
+              if [[ ! "$image" =~ ^cr\.selcloud\.ru/tickets-lab/tickets-${service}@sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::Invalid ${variable}. Expected cr.selcloud.ru/tickets-lab/tickets-${service}@sha256 followed by 64 lowercase hex characters. Received length: ${#image}"
+                exit 1
+              fi
               image_args+=(-e "${service}_image=$image")
             fi
           done

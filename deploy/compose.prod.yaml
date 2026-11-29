@@ -10,7 +10,7 @@ services:
     volumes:
       - tickets-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tickets -d tickets"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tickets -d tickets"]
       interval: 2s
       timeout: 3s
       retries: 15

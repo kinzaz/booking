@@ -35,6 +35,15 @@
   register: tickets_prometheus_config_copy
   when: tickets_prometheus_config is defined
 
+- name: Скопировать настройки Grafana
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/grafana/"
+    dest: "{{ tickets_dir }}/grafana/"
+    mode: '0755'
+    directory_mode: '0755'
+  register: tickets_grafana_config_copy
+  when: vault_grafana_admin_password is defined
+
 - name: Записать пароль PostgreSQL в файл окружения Compose
   ansible.builtin.copy:
     dest: "{{ tickets_dir }}/.env"
@@ -50,6 +59,9 @@
       {% endif %}
       {% if vault_postgres_monitor_password is defined %}
       POSTGRES_MONITOR_PASSWORD={{ vault_postgres_monitor_password }}
+      {% endif %}
+      {% if vault_grafana_admin_password is defined %}
+      GRAFANA_ADMIN_PASSWORD={{ vault_grafana_admin_password }}
       {% endif %}
     owner: root
     group: root
@@ -172,3 +184,13 @@
     recreate: "{{ 'always' if tickets_prometheus_config_copy.changed else 'auto' }}"
     wait: true
   when: tickets_prometheus_config is defined
+
+- name: Запустить Grafana
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - grafana
+    state: present
+    recreate: "{{ 'always' if tickets_grafana_config_copy.changed else 'auto' }}"
+    wait: true
+  when: vault_grafana_admin_password is defined

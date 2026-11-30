@@ -12,11 +12,16 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"tickets/internal/booking"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -94,6 +99,23 @@ func run() error {
 
 var version = "dev"
 
+var httpRequests = promauto.NewCounterVec(
+	prometheus.CounterOpts{
+		Name: "tickets_http_requests_total",
+		Help: "Total number of completed HTTP requests.",
+	},
+	[]string{"method", "route", "status"},
+)
+
+var httpRequestDuration = promauto.NewHistogramVec(
+	prometheus.HistogramOpts{
+		Name:    "tickets_http_request_duration_seconds",
+		Help:    "Duration of completed HTTP requests in seconds.",
+		Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+	},
+	[]string{"method", "route", "status"},
+)
+
 type responseRecorder struct {
 	http.ResponseWriter
 	status int
@@ -116,6 +138,8 @@ func (w *responseRecorder) Write(body []byte) (int, error) {
 
 func routes(db *sql.DB, ttl time.Duration) http.Handler {
 	mux := http.NewServeMux()
+
+	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, http.StatusOK, map[string]string{"version": version})
 	})
@@ -180,7 +204,10 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 		defer cancel()
 
 		request := r.WithContext(ctx)
+
 		mux.ServeHTTP(recorder, request)
+
+		duration := time.Since(started)
 
 		route := request.Pattern
 		if route == "" {
@@ -191,14 +218,29 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 			recorder.status = http.StatusOK
 		}
 
+		if route != "GET /metrics" &&
+			route != "GET /health" &&
+			route != "GET /ready" {
+			httpRequests.WithLabelValues(
+				r.Method,
+				route,
+				strconv.Itoa(recorder.status),
+			).Inc()
+
+			httpRequestDuration.WithLabelValues(
+				r.Method,
+				route,
+				strconv.Itoa(recorder.status),
+			).Observe(duration.Seconds())
+		}
+
 		slog.Info("http request completed",
 			"method", r.Method,
 			"route", route,
 			"request_id", requestID,
 			"path", r.URL.Path,
 			"status", recorder.status,
-			"duration_ms", float64(time.Since(started).Microseconds())/1000,
-		)
+			"duration_ms", float64(duration.Microseconds())/1000)
 	})
 }
 

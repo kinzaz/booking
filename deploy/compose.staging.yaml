@@ -33,6 +33,7 @@ services:
       BOOKING_TTL: ${BOOKING_TTL:-15m}
       SEED_DEMO: "false"
       RUN_MIGRATIONS: "false"
+      APP_ENV: staging
     depends_on:
       postgres:
         condition: service_healthy

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,18 @@ var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
 var requestKey = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 func main() {
+	environment := os.Getenv("APP_ENV")
+	if environment == "" {
+		environment = "local"
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With(
+		"service", "tickets-api",
+		"environment", environment,
+		"version", version,
+	)
+	slog.SetDefault(logger)
+
 	if err := run(); err != nil {
 		slog.Error("api stopped", "error", err)
 		os.Exit(1)
@@ -81,6 +94,26 @@ func run() error {
 
 var version = "dev"
 
+type responseRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *responseRecorder) WriteHeader(status int) {
+	if w.status != 0 {
+		return
+	}
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *responseRecorder) Write(body []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(body)
+}
+
 func routes(db *sql.DB, ttl time.Duration) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
@@ -133,10 +166,32 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 			result(w, 200, reservation, err)
 		})
 	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		requestID := r.Header.Get("X-Request-ID")
+		if !requestKey.MatchString(requestID) {
+			requestID = rand.Text()
+		}
+		w.Header().Set("X-Request-ID", requestID)
+		recorder := &responseRecorder{ResponseWriter: w}
+
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		mux.ServeHTTP(w, r.WithContext(ctx))
+
+		mux.ServeHTTP(recorder, r.WithContext(ctx))
+
+		if recorder.status == 0 {
+			recorder.status = http.StatusOK
+		}
+
+		slog.Info("http request completed",
+			"method", r.Method,
+			"request_id", requestID,
+			"path", r.URL.Path,
+			"status", recorder.status,
+			"duration_ms", float64(time.Since(started).Microseconds())/1000,
+		)
 	})
 }
 

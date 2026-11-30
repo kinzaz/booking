@@ -32,6 +32,7 @@
     src: "{{ playbook_dir }}/../../deploy/{{ tickets_prometheus_config }}"
     dest: "{{ tickets_dir }}/{{ tickets_prometheus_config }}"
     mode: '0644'
+  register: tickets_prometheus_config_copy
   when: tickets_prometheus_config is defined
 
 - name: Записать пароль PostgreSQL в файл окружения Compose
@@ -46,6 +47,9 @@
       {{ tickets_password_variable }}={{ vault_postgres_password }}
       {% if tickets_separate_migrations | default(false) %}
       {{ tickets_app_password_variable }}={{ vault_postgres_app_password }}
+      {% endif %}
+      {% if vault_postgres_monitor_password is defined %}
+      POSTGRES_MONITOR_PASSWORD={{ vault_postgres_monitor_password }}
       {% endif %}
     owner: root
     group: root
@@ -102,6 +106,32 @@
     - tickets_separate_migrations | default(false)
     - not ansible_check_mode
 
+- name: Настроить роль мониторинга PostgreSQL
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - exec
+      - -T
+      - postgres
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - -U
+      - tickets
+      - -d
+      - tickets
+    chdir: "{{ tickets_dir }}"
+    stdin: |
+      BEGIN;
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../deploy/postgres/monitor-grants.sql') }}
+      ALTER ROLE tickets_monitor PASSWORD '{{ vault_postgres_monitor_password | replace("'", "''") }}';
+      COMMIT;
+  no_log: true
+  when:
+    - vault_postgres_monitor_password is defined
+    - not ansible_check_mode
+
 - name: Запустить frontend и его зависимости
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"
@@ -115,11 +145,21 @@
     FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
     WORKER_IMAGE: "{{ worker_image | default('') }}"
 
+- name: Запустить exporter PostgreSQL
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - postgres-exporter
+    state: present
+    wait: true
+  when: vault_postgres_monitor_password is defined
+
 - name: Запустить Prometheus
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"
     services:
       - prometheus
     state: present
+    recreate: "{{ 'always' if tickets_prometheus_config_copy.changed else 'auto' }}"
     wait: true
   when: tickets_prometheus_config is defined

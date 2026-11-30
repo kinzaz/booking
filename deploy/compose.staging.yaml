@@ -47,6 +47,7 @@ services:
     image: "${WORKER_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9}"
     environment:
       DATABASE_URL: "postgres://tickets_app:${STAGING_POSTGRES_APP_PASSWORD:?задай STAGING_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
+      APP_ENV: staging
     depends_on:
       api:
         condition: service_healthy

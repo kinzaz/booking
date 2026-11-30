@@ -179,7 +179,13 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		mux.ServeHTTP(recorder, r.WithContext(ctx))
+		request := r.WithContext(ctx)
+		mux.ServeHTTP(recorder, request)
+
+		route := request.Pattern
+		if route == "" {
+			route = "unmatched"
+		}
 
 		if recorder.status == 0 {
 			recorder.status = http.StatusOK
@@ -187,6 +193,7 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 
 		slog.Info("http request completed",
 			"method", r.Method,
+			"route", route,
 			"request_id", requestID,
 			"path", r.URL.Path,
 			"status", recorder.status,

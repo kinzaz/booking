@@ -12,6 +12,17 @@ import (
 )
 
 func main() {
+	environment := os.Getenv("APP_ENV")
+	if environment == "" {
+		environment = "local"
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With(
+		"service", "tickets-worker",
+		"environment", environment,
+	)
+	slog.SetDefault(logger)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	db, err := booking.Open()

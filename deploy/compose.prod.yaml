@@ -33,6 +33,7 @@ services:
       BOOKING_TTL: ${BOOKING_TTL:-15m}
       SEED_DEMO: "false"
       RUN_MIGRATIONS: "false"
+      APP_ENV: production
     depends_on:
       postgres:
         condition: service_healthy
@@ -46,6 +47,7 @@ services:
     image: "${WORKER_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9}"
     environment:
       DATABASE_URL: "postgres://tickets_app:${PROD_POSTGRES_APP_PASSWORD:?задай PROD_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
+      APP_ENV: production
     depends_on:
       api:
         condition: service_healthy
@@ -61,5 +63,19 @@ services:
       api:
         condition: service_healthy
 
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
 volumes:
   tickets-data:
+  prometheus-data:

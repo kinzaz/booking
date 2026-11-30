@@ -27,6 +27,13 @@
     dest: "{{ tickets_dir }}/nginx.conf"
     mode: '0644'
 
+- name: Скопировать конфигурацию Prometheus
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/{{ tickets_prometheus_config }}"
+    dest: "{{ tickets_dir }}/{{ tickets_prometheus_config }}"
+    mode: '0644'
+  when: tickets_prometheus_config is defined
+
 - name: Записать пароль PostgreSQL в файл окружения Compose
   ansible.builtin.copy:
     dest: "{{ tickets_dir }}/.env"
@@ -107,3 +114,12 @@
     API_IMAGE: "{{ api_image | default('') }}"
     FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
     WORKER_IMAGE: "{{ worker_image | default('') }}"
+
+- name: Запустить Prometheus
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - prometheus
+    state: present
+    wait: true
+  when: tickets_prometheus_config is defined

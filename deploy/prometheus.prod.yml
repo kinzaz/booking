@@ -18,3 +18,10 @@ scrape_configs:
           - postgres-exporter:9187
         labels:
           environment: production
+
+  - job_name: tickets-node
+    static_configs:
+      - targets:
+          - node-exporter:9100
+        labels:
+          environment: production

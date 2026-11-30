@@ -154,6 +154,15 @@
     wait: true
   when: vault_postgres_monitor_password is defined
 
+- name: Запустить exporter ресурсов VM
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - node-exporter
+    state: present
+    wait: true
+  when: tickets_node_exporter_enabled | default(false) | bool
+
 - name: Запустить Prometheus
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"

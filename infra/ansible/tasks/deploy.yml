@@ -35,6 +35,14 @@
   register: tickets_prometheus_config_copy
   when: tickets_prometheus_config is defined
 
+- name: Скопировать конфигурацию Tempo
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/{{ tickets_tempo_config }}"
+    dest: "{{ tickets_dir }}/{{ tickets_tempo_config }}"
+    mode: '0644'
+  register: tickets_tempo_config_copy
+  when: tickets_tempo_config is defined
+
 - name: Скопировать настройки Grafana
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../deploy/grafana/"
@@ -184,6 +192,16 @@
     recreate: "{{ 'always' if tickets_prometheus_config_copy.changed else 'auto' }}"
     wait: true
   when: tickets_prometheus_config is defined
+
+- name: Запустить Tempo
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - tempo
+    state: present
+    recreate: "{{ 'always' if tickets_tempo_config_copy.changed else 'auto' }}"
+    wait: true
+  when: tickets_tempo_config is defined
 
 - name: Запустить Grafana
   community.docker.docker_compose_v2:

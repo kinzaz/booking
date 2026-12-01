@@ -11,6 +11,8 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace"
 )
 
 //go:embed migrations/*.sql
@@ -144,8 +146,14 @@ func Create(ctx context.Context, db *sql.DB, key, eventID string, quantity int, 
 		return Reservation{}, err
 	}
 	defer tx.Rollback()
-	// Serialize requests with the same key before checking for a previous result.
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", key); err != nil {
+	lockCtx, lockSpan := otel.Tracer("tickets/booking").Start(
+		ctx,
+		"db.acquire_booking_lock",
+		trace.WithSpanKind(trace.SpanKindClient),
+	)
+	_, err = tx.ExecContext(lockCtx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", key)
+	lockSpan.End()
+	if err != nil {
 		return Reservation{}, err
 	}
 	r, err := readReservation(tx.QueryRowContext(ctx, "SELECT "+reservationColumns+" FROM reservations WHERE request_key=$1", key))

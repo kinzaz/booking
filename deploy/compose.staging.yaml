@@ -34,6 +34,8 @@ services:
       SEED_DEMO: "false"
       RUN_MIGRATIONS: "false"
       APP_ENV: staging
+      OTEL_SERVICE_NAME: tickets-api
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://tempo:4317"
     depends_on:
       postgres:
         condition: service_healthy

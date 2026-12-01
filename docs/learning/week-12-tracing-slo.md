@@ -80,6 +80,34 @@ Trace описывает одну операцию целиком. Span — из
 - [x] Задача запуска Tempo добавлена. Staging-плейбук прошёл `--syntax-check`.
 - [x] Исправили путь тома на `/var/tempo`: в образе 2.9.0 путь `/tempo` занят исполняемым файлом. Локальный контейнер со staging-конфигом и свежим томом запустился под штатным пользователем, открыл OTLP/gRPC на 4317 и вернул `ready` по HTTP. Приём конкретной трассы проверим отдельно.
 
+- [x] По наблюдению участника, деплой коммита `7282ef1` на staging прошёл ([запуск Actions](https://github.com/kinzaz/booking/actions/runs/46695044991)). Следующая проверка — запрос к `http://tempo:3200/ready` из контейнера Grafana.
+
+- [x] На staging из контейнера Grafana команда `docker compose exec -T grafana wget -qO- http://tempo:3200/ready` вернула `ready`. Подтверждены разрешение имени сервиса, доступность HTTP и готовность Tempo.
+
+- [x] На staging Grafana вернула HTTP 200 на `GET /api/datasources/uid/tempo`: `uid=tempo`, `type=tempo`, `access=proxy`, `url=http://tempo:3200`, `readOnly=true`. Источник зарегистрирован с ожидаемыми настройками.
+
+- [x] Проверка источника через плагин Grafana на staging: `GET /api/datasources/uid/tempo/health` вернул HTTP 200, `status=OK`, `message=Data source is working`.
+
+В HTTP-обёртке API `started := time.Now()` сохраняет момент входа, а `duration := time.Since(started)` после `mux.ServeHTTP` вычисляет длительность. Отдельно `context.WithTimeout` задаёт срок, по истечении которого контекст сигнализирует об отмене.
+
+Для серверного span начинаем трассировку до `mux.ServeHTTP`. Передаём контекст с действующим тайм-аутом в `tracer.Start`, а возвращённый контекст — в `r.WithContext`. Тогда обработчик получит его через `r.Context()` и передаст в `booking.Create`. Вызов `request := r.WithContext(spanCtx)` создаёт копию запроса с новым контекстом, который сохраняет дедлайн и содержит серверный span.
+
+После `mux.ServeHTTP` шаблон из `request.Pattern` позволяет уточнить имя span через `span.SetName(route)`. Например, все запросы чтения брони получают имя `GET /api/bookings/{id}`; у каждого вызова остаётся собственный span.
+
+- [x] В `app/go.mod` проверены OpenTelemetry API, SDK и OTLP/gRPC exporter версии 1.47.0.
+
+- [x] Общий пакет `tickets/internal/telemetry` создаёт TracerProvider с пакетным OTLP/gRPC exporter. Сборка подтверждена командой `go test ./internal/telemetry`.
+
+- [x] API регистрирует provider после проверки migrateOnly и вызывает Shutdown с отдельным пятисекундным контекстом. Сборка API и telemetry проверена.
+
+- [x] По коду проверен HTTP span типа SERVER: начат до маршрутизации, его контекст передан обработчику, имя уточняется по шаблону маршрута, завершение отложено до выхода. `go test ./api` подтвердил сборку; поиск трассы в Tempo предстоит проверить на staging.
+
+- [x] В JSON-событие API `http request completed` добавлен `trace_id` текущего span рядом с `request_id`. Проверены код и сборка через `go test ./api`; сопоставление реального лога с трассой впереди.
+
+- [x] В развёрнутой через `docker compose config` конфигурации staging сервис API получил `OTEL_SERVICE_NAME=tickets-api` и `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo:4317`. Проверка выполнена локально.
+
+- [x] По коду проверен клиентский span `db.acquire_booking_lock`: использует контекст HTTP-запроса, охватывает один ExecContext и завершается до проверки ошибки. Все четыре Go-пакета собираются. Проверка вложенности в Tempo предстоит на staging.
+
 Планируемые соединения в сети Compose:
 
 ```text

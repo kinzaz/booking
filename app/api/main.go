@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"tickets/internal/telemetry"
 	"time"
 
 	"tickets/internal/booking"
@@ -75,6 +78,21 @@ func run() error {
 	if migrateOnly {
 		return nil
 	}
+
+	provider, err := telemetry.NewTracerProvider(ctx)
+	if err != nil {
+		return err
+	}
+	otel.SetTracerProvider(provider)
+
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		if err := provider.Shutdown(flushCtx); err != nil {
+			slog.Error("tracing shutdown failed", "error", err)
+		}
+	}()
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
@@ -191,6 +209,8 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 		})
 	}
 
+	tracer := otel.Tracer("tickets/api")
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		requestID := r.Header.Get("X-Request-ID")
@@ -203,7 +223,10 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		request := r.WithContext(ctx)
+		spanCtx, span := tracer.Start(ctx, r.Method, trace.WithSpanKind(trace.SpanKindServer))
+		defer span.End()
+
+		request := r.WithContext(spanCtx)
 
 		mux.ServeHTTP(recorder, request)
 
@@ -213,6 +236,8 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 		if route == "" {
 			route = "unmatched"
 		}
+
+		span.SetName(route)
 
 		if recorder.status == 0 {
 			recorder.status = http.StatusOK
@@ -238,6 +263,7 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 			"method", r.Method,
 			"route", route,
 			"request_id", requestID,
+			"trace_id", span.SpanContext().TraceID().String(),
 			"path", r.URL.Path,
 			"status", recorder.status,
 			"duration_ms", float64(duration.Microseconds())/1000)

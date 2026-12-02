@@ -6,8 +6,8 @@ COPY api ./api
 COPY worker ./worker
 COPY internal ./internal
 ARG APP_VERSION=dev
-RUN CGO_ENABLED=0 go build -ldflags="-X main.version=${APP_VERSION}" -o /out/api ./api && CGO_ENABLED=0 go build -o /out/worker ./worker
-
+RUN CGO_ENABLED=0 go build -ldflags="-X main.version=${APP_VERSION}" -o /out/api ./api && \
+    CGO_ENABLED=0 go build -ldflags="-X main.version=${APP_VERSION}" -o /out/worker ./worker
 FROM alpine:3.22 AS api
 COPY --from=build /out/api /usr/local/bin/api
 USER 65532:65532

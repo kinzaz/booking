@@ -43,13 +43,13 @@ func main() {
 	)
 	slog.SetDefault(logger)
 
-	if err := run(); err != nil {
+	if err := run(environment); err != nil {
 		slog.Error("api stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(environment string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ttl := 15 * time.Minute
@@ -79,7 +79,7 @@ func run() error {
 		return nil
 	}
 
-	provider, err := telemetry.NewTracerProvider(ctx)
+	provider, err := telemetry.NewTracerProvider(ctx, environment, version)
 	if err != nil {
 		return err
 	}

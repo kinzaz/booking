@@ -14,6 +14,8 @@ import (
 	"tickets/internal/booking"
 )
 
+var version = "dev"
+
 func main() {
 	environment := os.Getenv("APP_ENV")
 	if environment == "" {
@@ -23,6 +25,7 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With(
 		"service", "tickets-worker",
 		"environment", environment,
+		"version", version,
 	)
 	slog.SetDefault(logger)
 
@@ -35,7 +38,7 @@ func main() {
 	}
 	defer db.Close()
 
-	provider, err := telemetry.NewTracerProvider(ctx)
+	provider, err := telemetry.NewTracerProvider(ctx, environment, version)
 	if err != nil {
 		slog.Error("worker tracing setup failed", "error", err)
 		os.Exit(1)
@@ -73,8 +76,7 @@ func main() {
 			slog.Info("worker batch processed",
 				"expired", expired,
 				"simulated_confirmations", confirmed,
-				"trace_id", traceID,
-			)
+				"trace_id", traceID)
 		}
 		select {
 		case <-ctx.Done():

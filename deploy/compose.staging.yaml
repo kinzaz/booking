@@ -67,6 +67,20 @@ services:
       api:
         condition: service_healthy
 
+  k6:
+    image: grafana/k6:2.2.0
+    profiles:
+      - load
+    network_mode: host
+    environment:
+      BASE_URL: http://127.0.0.1:80
+      PROFILE: normal
+    volumes:
+      - ./load:/scripts:ro
+    command:
+      - run
+      - /scripts/tickets.js
+
   prometheus:
     image: prom/prometheus:v3.16.0
     restart: unless-stopped

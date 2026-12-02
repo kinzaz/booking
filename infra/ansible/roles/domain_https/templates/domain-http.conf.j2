@@ -1,0 +1,22 @@
+server {
+    listen 80;
+    server_name {{ public_https_domain }};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        {% if domain_https_redirect | default(false) %}
+        return 308 https://{{ public_https_domain }}$request_uri;
+        {% else %}
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        {% endif %}
+    }
+}

@@ -1,6 +1,12 @@
 - name: Подготовить Docker
   ansible.builtin.import_tasks: docker.yml
 
+- name: Подготовить внешний HTTPS-вход до переключения Compose
+  ansible.builtin.include_role:
+    name: domain_https
+    tasks_from: prepare
+  when: public_https_domain_enabled | default(false) | bool
+
 - name: Войти в Selectel Container Registry для скачивания образов
   community.docker.docker_login:
     registry_url: cr.selcloud.ru
@@ -172,6 +178,13 @@
     API_IMAGE: "{{ api_image | default('') }}"
     FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
     WORKER_IMAGE: "{{ worker_image | default('') }}"
+
+- name: Настроить HTTPS после запуска frontend
+  ansible.builtin.include_role:
+    name: domain_https
+  when:
+    - public_https_domain_enabled | default(false) | bool
+    - not ansible_check_mode
 
 - name: Запустить exporter PostgreSQL
   community.docker.docker_compose_v2:

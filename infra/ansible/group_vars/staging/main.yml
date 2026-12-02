@@ -6,3 +6,6 @@ tickets_app_password_variable: STAGING_POSTGRES_APP_PASSWORD
 tickets_prometheus_config: prometheus.staging.yml
 tickets_node_exporter_enabled: true
 tickets_tempo_config: tempo.staging.yml
+public_https_domain: staging.test-stand.fun
+public_https_domain_enabled: true
+public_https_email: kinzazdev579@gmail.com

@@ -1,0 +1,91 @@
+- name: Проверить доступность приложения перед запуском Nginx
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/api/events
+    status_code: 200
+  register: domain_https_upstream
+  retries: 5
+  delay: 2
+  until: domain_https_upstream.status | default(0) == 200
+
+- name: Запустить Nginx и включить автозапуск
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: Применить HTTP-конфигурацию перед проверкой ACME
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+
+- name: Выпустить сертификат домена
+  ansible.builtin.command:
+    argv:
+      - certbot
+      - certonly
+      - --non-interactive
+      - --agree-tos
+      - --email
+      - "{{ public_https_email }}"
+      - --webroot
+      - --webroot-path
+      - /var/www/letsencrypt
+      - --domain
+      - "{{ public_https_domain }}"
+      - --cert-name
+      - "{{ public_https_domain }}"
+    creates: "/etc/letsencrypt/live/{{ public_https_domain }}/fullchain.pem"
+
+- name: Разместить HTTPS-конфигурацию домена
+  ansible.builtin.template:
+    src: domain-https.conf.j2
+    dest: /etc/nginx/conf.d/tickets-https.conf
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Включить перенаправление HTTP на HTTPS
+  ansible.builtin.template:
+    src: domain-http.conf.j2
+    dest: /etc/nginx/conf.d/tickets-http.conf
+    owner: root
+    group: root
+    mode: '0644'
+  vars:
+    domain_https_redirect: true
+
+- name: Проверить конфигурацию HTTPS
+  ansible.builtin.command:
+    cmd: nginx -t
+  changed_when: false
+
+- name: Применить конфигурацию HTTPS
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+
+- name: Создать каталог обработчиков продления Certbot
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/deploy
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Перечитывать сертификаты Nginx после продления
+  ansible.builtin.copy:
+    dest: /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+    owner: root
+    group: root
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      /usr/sbin/nginx -t
+      /usr/bin/systemctl reload nginx
+
+- name: Включить автоматическое продление сертификатов
+  ansible.builtin.systemd_service:
+    name: certbot.timer
+    state: started
+    enabled: true

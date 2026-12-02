@@ -1,0 +1,38 @@
+- name: Установить Nginx и Certbot
+  ansible.builtin.apt:
+    name:
+      - nginx
+      - certbot
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    policy_rc_d: 101
+
+- name: Создать каталог проверки ACME
+  ansible.builtin.file:
+    path: /var/www/letsencrypt/.well-known/acme-challenge
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Проверить наличие HTTPS-конфигурации
+  ansible.builtin.stat:
+    path: /etc/nginx/conf.d/tickets-https.conf
+  register: domain_https_existing_https
+
+- name: Разместить HTTP-конфигурацию домена
+  ansible.builtin.template:
+    src: domain-http.conf.j2
+    dest: /etc/nginx/conf.d/tickets-http.conf
+    owner: root
+    group: root
+    mode: '0644'
+  vars:
+    domain_https_redirect: "{{ domain_https_existing_https.stat.exists }}"
+
+- name: Проверить конфигурацию Nginx
+  ansible.builtin.command:
+    cmd: nginx -t
+  changed_when: false
+

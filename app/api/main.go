@@ -129,8 +129,7 @@ var httpRequestDuration = promauto.NewHistogramVec(
 	prometheus.HistogramOpts{
 		Name:    "tickets_http_request_duration_seconds",
 		Help:    "Duration of completed HTTP requests in seconds.",
-		Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
-	},
+		Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 1, 2.5, 5, 10}},
 	[]string{"method", "route", "status"},
 )
 

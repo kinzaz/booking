@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	"tickets/internal/telemetry"
 	"time"
 
 	"tickets/internal/booking"
@@ -32,17 +35,46 @@ func main() {
 	}
 	defer db.Close()
 
+	provider, err := telemetry.NewTracerProvider(ctx)
+	if err != nil {
+		slog.Error("worker tracing setup failed", "error", err)
+		os.Exit(1)
+	}
+	otel.SetTracerProvider(provider)
+
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		if err := provider.Shutdown(flushCtx); err != nil {
+			slog.Error("worker tracing shutdown failed", "error", err)
+		}
+	}()
+
+	tracer := otel.Tracer("tickets/worker")
+
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		batch, cancel := context.WithTimeout(ctx, 5*time.Second)
-		expired, confirmed, err := booking.Process(batch, db)
+		batchCtx, span := tracer.Start(batch, "worker.process_batch")
+		expired, confirmed, err := booking.Process(batchCtx, db)
+		traceID := span.SpanContext().TraceID().String()
+		span.SetAttributes(
+			attribute.Int64("tickets.batch.expired", expired),
+			attribute.Int64("tickets.batch.simulated_confirmations", confirmed),
+		)
+		span.End()
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			slog.Error("worker batch failed", "error", err)
+			slog.Error("worker batch failed", "error", err, "trace_id", traceID)
 		}
 		if expired+confirmed > 0 {
-			slog.Info("worker batch processed", "expired", expired, "simulated_confirmations", confirmed)
+			slog.Info("worker batch processed",
+				"expired", expired,
+				"simulated_confirmations", confirmed,
+				"trace_id", traceID,
+			)
 		}
 		select {
 		case <-ctx.Done():

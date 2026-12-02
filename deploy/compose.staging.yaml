@@ -50,6 +50,8 @@ services:
     environment:
       DATABASE_URL: "postgres://tickets_app:${STAGING_POSTGRES_APP_PASSWORD:?задай STAGING_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
       APP_ENV: staging
+      OTEL_SERVICE_NAME: tickets-worker
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://tempo:4317"
     depends_on:
       api:
         condition: service_healthy

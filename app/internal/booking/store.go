@@ -237,10 +237,16 @@ func Process(ctx context.Context, db *sql.DB) (int64, int64, error) {
 		}
 		expired += n
 	}
-	result, err := db.ExecContext(ctx, `WITH candidates AS (
+	confirmCtx, confirmSpan := otel.Tracer("tickets/booking").Start(
+		ctx,
+		"db.confirm_reservations",
+		trace.WithSpanKind(trace.SpanKindClient),
+	)
+	result, err := db.ExecContext(confirmCtx, `WITH candidates AS (
 		SELECT id FROM reservations WHERE status='active' AND confirmation_at IS NULL AND expires_at > now()
 		ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
 	) UPDATE reservations r SET confirmation_at=clock_timestamp() FROM candidates c WHERE r.id=c.id`)
+	confirmSpan.End()
 	if err != nil {
 		return expired, 0, err
 	}

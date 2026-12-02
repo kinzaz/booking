@@ -15,6 +15,14 @@
     state: directory
     mode: '0750'
 
+- name: Доставить сценарии контрольной нагрузки на staging
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../load/"
+    dest: "{{ tickets_dir }}/load/"
+    mode: '0644'
+    directory_mode: '0755'
+  when: inventory_hostname in groups.get('staging', [])
+
 - name: Скопировать конфигурацию Compose
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../deploy/{{ tickets_compose_file }}"

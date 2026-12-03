@@ -7,6 +7,14 @@ const base = __ENV.BASE_URL || 'http://localhost:8080';
 const profile = __ENV.PROFILE || 'normal';
 const profiles = {
   normal: { executor: 'constant-vus', vus: 5, duration: '30s' },
+  catalog_soak: {
+    executor: 'constant-arrival-rate',
+    rate: 50,
+    timeUnit: '1s',
+    duration: '10m',
+    preAllocatedVUs: 5,
+    maxVUs: 20,
+  },
   catalog_steps: {
     executor: 'ramping-arrival-rate',
     startRate: 20,
@@ -49,7 +57,7 @@ export function setup() {
 export default function ({ run }) {
   const catalog = http.get(base + '/api/events', { tags: { name: 'catalog' } });
   check(catalog, { 'catalog returned 200': response => response.status === 200 });
-  if (profile === 'catalog_steps') return;
+  if (profile === 'catalog_steps' || profile === 'catalog_soak') return;
   const iteration = exec.scenario.iterationInTest;
   if (profile === 'normal' && iteration % 5 !== 0) return;
 

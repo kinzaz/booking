@@ -51,6 +51,7 @@ tests:
           доступность PostgreSQL и состояния соединений.
 
           По trace_id ошибочного запроса открыть трассу в Tempo.'
+        dashboard_url: http://localhost:3000/d/adnwtbx/tickets-e28094-obzor-okruzhenija?from=now-15m&to=now&timezone=browser
 - name: one percent
   interval: 1m
   input_series:
@@ -93,4 +94,108 @@ tests:
   alert_rule_test:
   - eval_time: 6m
     alertname: TicketsBookingHighErrorRate
+    exp_alerts: []
+- name: 'latency: normal'
+  interval: 15s
+  input_series:
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.3"}
+    values: 0+25x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.5"}
+    values: 0+25x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="+Inf"}
+    values: 0+25x12
+  - series: tickets_http_request_duration_seconds_count{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+25x12
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: TicketsBookingHighLatency
+    exp_alerts: []
+- name: 'latency: slow at minimum volume'
+  interval: 15s
+  input_series:
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.3"}
+    values: 0+0x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.5"}
+    values: 0+25x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="+Inf"}
+    values: 0+25x12
+  - series: tickets_http_request_duration_seconds_count{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+25x12
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: TicketsBookingHighLatency
+    exp_alerts:
+    - exp_labels:
+        environment: staging
+        severity: warning
+      exp_annotations:
+        summary: На staging замедлилась покупка билета
+        description: p95 успешного POST /api/bookings за минуту — 490ms. Цель — до
+          300 мс.
+        diagnosis: 'Открыть панель Tickets и сверить p95 успешного POST,
+
+          число попыток покупки и ответы 5xx в одном окне.
+
+          Проверить CPU VM и состояния соединений PostgreSQL.
+
+          Через pg_stat_activity и pg_blocking_pids() проверить
+
+          ожидания UPDATE events. Найти медленную покупку
+
+          в логах API и открыть её trace_id в Tempo.
+
+          '
+        dashboard_url: http://localhost:3000/d/adnwtbx/tickets-e28094-obzor-okruzhenija?from=now-15m&to=now&timezone=browser
+- name: 'latency: slow low traffic'
+  interval: 15s
+  input_series:
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.3"}
+    values: 0+0x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.5"}
+    values: 0+2x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="+Inf"}
+    values: 0+2x12
+  - series: tickets_http_request_duration_seconds_count{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+2x12
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: TicketsBookingHighLatency
+    exp_alerts: []
+- name: 'latency: zero traffic'
+  interval: 15s
+  input_series:
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.3"}
+    values: 0+0x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="0.5"}
+    values: 0+0x12
+  - series: tickets_http_request_duration_seconds_bucket{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201",le="+Inf"}
+    values: 0+0x12
+  - series: tickets_http_request_duration_seconds_count{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+0x12
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: TicketsBookingHighLatency
+    exp_alerts: []
+- name: 'latency: missing metrics'
+  interval: 15s
+  input_series: []
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: TicketsBookingHighLatency
     exp_alerts: []

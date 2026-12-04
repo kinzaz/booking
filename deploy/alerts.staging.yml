@@ -20,6 +20,7 @@ groups:
           environment: staging
           severity: warning
         annotations:
+          dashboard_url: "http://localhost:3000/d/adnwtbx/tickets-e28094-obzor-okruzhenija?from=now-15m&to=now&timezone=browser"
           summary: "На staging замедлилась покупка билета"
           description: "p95 успешного POST /api/bookings за минуту — {{ $value | humanizeDuration }}. Цель — до 300 мс."
           diagnosis: |
@@ -56,6 +57,7 @@ groups:
           environment: staging
           severity: warning
         annotations:
+          dashboard_url: "http://localhost:3000/d/adnwtbx/tickets-e28094-obzor-okruzhenija?from=now-15m&to=now&timezone=browser"
           summary: "На staging выросла доля ошибок покупки"
           description: "Доля ответов 5xx среди 201 и 5xx за 5 минут — {{ $value | humanizePercentage }}."
           diagnosis: |

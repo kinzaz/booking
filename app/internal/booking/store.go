@@ -169,9 +169,9 @@ func Create(ctx context.Context, db *sql.DB, key, eventID string, quantity int, 
 	case !errors.Is(err, sql.ErrNoRows):
 		return Reservation{}, err
 	}
-	var capacity int
+	var startsAt time.Time
 	err = tx.QueryRowContext(ctx, `UPDATE events SET remaining=remaining-$2
-		WHERE id=$1 AND remaining >= $2 AND starts_at > clock_timestamp() RETURNING remaining`, eventID, quantity).Scan(&capacity)
+		WHERE id=$1 AND remaining >= $2 AND starts_at > clock_timestamp() RETURNING starts_at`, eventID, quantity).Scan(&startsAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		var exists bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM events WHERE id=$1)", eventID).Scan(&exists); err != nil {
@@ -187,7 +187,7 @@ func Create(ctx context.Context, db *sql.DB, key, eventID string, quantity int, 
 	}
 	r, err = readReservation(tx.QueryRowContext(ctx, `INSERT INTO reservations (request_key,event_id,quantity,expires_at)
 		VALUES ($1,$2,$3,LEAST(clock_timestamp()+$4::bigint * interval '1 millisecond',
-		(SELECT starts_at FROM events WHERE id=$2))) RETURNING `+reservationColumns, key, eventID, quantity, ttl.Milliseconds()))
+		$5::timestamptz)) RETURNING `+reservationColumns, key, eventID, quantity, ttl.Milliseconds(), startsAt))
 	if err != nil {
 		return Reservation{}, err
 	}

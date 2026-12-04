@@ -1,0 +1,96 @@
+rule_files:
+- alerts.staging.yml
+evaluation_interval: 15s
+tests:
+- name: success
+  interval: 1m
+  input_series:
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+100x8
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: TicketsBookingHighErrorRate
+    exp_alerts: []
+- name: conflicts
+  interval: 1m
+  input_series:
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+100x8
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="409"}
+    values: 0+500x8
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: TicketsBookingHighErrorRate
+    exp_alerts: []
+- name: errors
+  interval: 1m
+  input_series:
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+98x8
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="500"}
+    values: 0+2x8
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: TicketsBookingHighErrorRate
+    exp_alerts:
+    - exp_labels:
+        environment: staging
+        severity: warning
+      exp_annotations:
+        summary: На staging выросла доля ошибок покупки
+        description: Доля ответов 5xx среди 201 и 5xx за 5 минут — 2%.
+        diagnosis: 'Проверить ответы POST /api/bookings по статусам
+
+          и логи API в том же окне. Проверить готовность API,
+
+          доступность PostgreSQL и состояния соединений.
+
+          По trace_id ошибочного запроса открыть трассу в Tempo.'
+- name: one percent
+  interval: 1m
+  input_series:
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+99x8
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="500"}
+    values: 0+1x8
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: TicketsBookingHighErrorRate
+    exp_alerts: []
+- name: low traffic
+  interval: 1m
+  input_series:
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+1x8
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="500"}
+    values: 0+1x8
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: TicketsBookingHighErrorRate
+    exp_alerts: []
+- name: zero traffic
+  interval: 1m
+  input_series:
+  - series: tickets_http_requests_total{environment="staging",job="tickets-api",route="POST
+      /api/bookings",status="201"}
+    values: 0+0x8
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: TicketsBookingHighErrorRate
+    exp_alerts: []
+- name: missing metrics
+  interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: TicketsBookingHighErrorRate
+    exp_alerts: []

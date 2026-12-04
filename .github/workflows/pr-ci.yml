@@ -16,6 +16,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test Prometheus alert rules
+        run: |
+          docker run --rm \
+            --entrypoint /bin/promtool \
+            -v "$GITHUB_WORKSPACE/deploy:/rules:ro" \
+            -w /rules \
+            prom/prometheus:v3.16.0 \
+            test rules alerts.staging.test.yml
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:

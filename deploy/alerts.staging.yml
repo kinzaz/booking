@@ -22,3 +22,44 @@ groups:
         annotations:
           summary: "На staging замедлилась покупка билета"
           description: "p95 успешного POST /api/bookings за минуту — {{ $value | humanizeDuration }}. Цель — до 300 мс."
+          diagnosis: |
+            Открыть панель Tickets и сверить p95 успешного POST,
+            число попыток покупки и ответы 5xx в одном окне.
+            Проверить CPU VM и состояния соединений PostgreSQL.
+            Через pg_stat_activity и pg_blocking_pids() проверить
+            ожидания UPDATE events. Найти медленную покупку
+            в логах API и открыть её trace_id в Tempo.
+
+      - alert: TicketsBookingHighErrorRate
+        expr: |
+          (
+            (
+              sum(increase(tickets_http_requests_total{
+                environment="staging", job="tickets-api",
+                route="POST /api/bookings", status=~"5.."
+              }[5m]))
+              or vector(0)
+            )
+            /
+            sum(increase(tickets_http_requests_total{
+              environment="staging", job="tickets-api",
+              route="POST /api/bookings", status=~"201|5.."
+            }[5m]))
+          ) > 0.01
+          and
+          sum(increase(tickets_http_requests_total{
+            environment="staging", job="tickets-api",
+            route="POST /api/bookings", status=~"201|5.."
+          }[5m])) >= 100
+        for: 30s
+        labels:
+          environment: staging
+          severity: warning
+        annotations:
+          summary: "На staging выросла доля ошибок покупки"
+          description: "Доля ответов 5xx среди 201 и 5xx за 5 минут — {{ $value | humanizePercentage }}."
+          diagnosis: |
+            Проверить ответы POST /api/bookings по статусам
+            и логи API в том же окне. Проверить готовность API,
+            доступность PostgreSQL и состояния соединений.
+            По trace_id ошибочного запроса открыть трассу в Tempo.

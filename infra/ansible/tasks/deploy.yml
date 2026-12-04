@@ -49,6 +49,14 @@
   register: tickets_prometheus_config_copy
   when: tickets_prometheus_config is defined
 
+- name: Доставить правила алертов Prometheus
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/{{ tickets_prometheus_rules }}"
+    dest: "{{ tickets_dir }}/{{ tickets_prometheus_rules }}"
+    mode: '0644'
+  register: tickets_prometheus_rules_copy
+  when: tickets_prometheus_rules is defined
+
 - name: Скопировать конфигурацию Tempo
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../deploy/{{ tickets_tempo_config }}"
@@ -204,13 +212,33 @@
     wait: true
   when: tickets_node_exporter_enabled | default(false) | bool
 
+- name: Проверить конфигурацию и правила Prometheus перед запуском
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - run
+      - --rm
+      - --no-deps
+      - --entrypoint
+      - /bin/promtool
+      - prometheus
+      - check
+      - config
+      - /etc/prometheus/prometheus.yml
+    chdir: "{{ tickets_dir }}"
+  changed_when: false
+  when:
+    - tickets_prometheus_config is defined
+    - not ansible_check_mode
+
 - name: Запустить Prometheus
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"
     services:
       - prometheus
     state: present
-    recreate: "{{ 'always' if tickets_prometheus_config_copy.changed else 'auto' }}"
+    recreate: "{{ 'always' if (tickets_prometheus_config_copy.changed or tickets_prometheus_rules_copy.changed | default(false)) else 'auto' }}"
     wait: true
   when: tickets_prometheus_config is defined
 

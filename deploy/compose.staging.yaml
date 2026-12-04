@@ -91,6 +91,7 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus.staging.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.staging.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
 
   postgres-exporter:

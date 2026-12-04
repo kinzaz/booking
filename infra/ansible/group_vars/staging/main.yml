@@ -4,6 +4,7 @@ tickets_password_variable: POSTGRES_PASSWORD
 tickets_separate_migrations: true
 tickets_app_password_variable: STAGING_POSTGRES_APP_PASSWORD
 tickets_prometheus_config: prometheus.staging.yml
+tickets_prometheus_rules: alerts.staging.yml
 tickets_node_exporter_enabled: true
 tickets_tempo_config: tempo.staging.yml
 public_https_domain: staging.test-stand.fun

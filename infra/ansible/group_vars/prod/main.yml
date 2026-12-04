@@ -4,6 +4,7 @@ tickets_password_variable: PROD_POSTGRES_PASSWORD
 tickets_separate_migrations: true
 tickets_app_password_variable: PROD_POSTGRES_APP_PASSWORD
 tickets_prometheus_config: prometheus.prod.yml
+tickets_prometheus_rules: alerts.prod.yml
 tickets_node_exporter_enabled: true
 tickets_tempo_config: tempo.prod.yml
 public_https_domain: tickets-iac.test-stand.fun

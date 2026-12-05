@@ -37,7 +37,7 @@
 
 - name: Скопировать конфигурацию Nginx
   ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../deploy/nginx.conf"
+    src: "{{ playbook_dir }}/../../deploy/{{ tickets_nginx_config | default('nginx.conf') }}"
     dest: "{{ tickets_dir }}/nginx.conf"
     mode: '0644'
   register: tickets_nginx_config_copy

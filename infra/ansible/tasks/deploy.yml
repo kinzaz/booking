@@ -196,6 +196,18 @@
     FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
     WORKER_IMAGE: "{{ worker_image | default('') }}"
 
+- name: Запустить вторую реплику API
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - api2
+    dependencies: false
+    state: present
+    wait: true
+  environment:
+    API_IMAGE: "{{ api_image | default('') }}"
+  when: tickets_haproxy_config is defined
+
 - name: Проверить конфигурацию HAProxy
   ansible.builtin.command:
     argv:
@@ -225,6 +237,7 @@
     state: present
     wait: true
     recreate: "{{ 'always' if tickets_haproxy_config_copy.changed else 'auto' }}"
+  register: tickets_haproxy_start
   when: tickets_haproxy_config is defined
 
 - name: Запустить frontend
@@ -235,7 +248,11 @@
     dependencies: false
     state: present
     wait: true
-    recreate: "{{ 'always' if tickets_nginx_config_copy.changed else 'auto' }}"
+    recreate: >-
+      {{ 'always'
+         if (tickets_nginx_config_copy.changed
+             or (tickets_haproxy_start.changed | default(false)))
+         else 'auto' }}
   environment:
     FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
 

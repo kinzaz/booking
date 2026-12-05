@@ -26,7 +26,7 @@ services:
       postgres:
         condition: service_healthy
 
-  api:
+  api: &tickets_api
     image: "${API_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-api@sha256:05093681f16585bc3a952881633096a3197b551f266e5d6c784a3b1e729ceb1f}"
     environment:
       DATABASE_URL: "postgres://tickets_app:${PROD_POSTGRES_APP_PASSWORD:?задай PROD_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
@@ -45,6 +45,9 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  api2:
+    <<: *tickets_api
 
   worker:
     image: "${WORKER_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9}"

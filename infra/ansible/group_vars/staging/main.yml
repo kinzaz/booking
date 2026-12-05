@@ -10,3 +10,4 @@ tickets_tempo_config: tempo.staging.yml
 public_https_domain: staging.test-stand.fun
 public_https_domain_enabled: true
 public_https_email: kinzazdev579@gmail.com
+tickets_haproxy_config: haproxy.staging.cfg

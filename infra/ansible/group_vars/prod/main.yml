@@ -10,3 +10,4 @@ tickets_tempo_config: tempo.prod.yml
 public_https_domain: tickets-iac.test-stand.fun
 public_https_domain_enabled: true
 public_https_email: kinzazdev579@gmail.com
+tickets_haproxy_config: haproxy.prod.cfg

@@ -41,6 +41,14 @@
     dest: "{{ tickets_dir }}/nginx.conf"
     mode: '0644'
 
+- name: Скопировать конфигурацию HAProxy
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/{{ tickets_haproxy_config }}"
+    dest: "{{ tickets_dir }}/{{ tickets_haproxy_config }}"
+    mode: '0644'
+  register: tickets_haproxy_config_copy
+  when: tickets_haproxy_config is defined
+
 - name: Скопировать конфигурацию Prometheus
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../deploy/{{ tickets_prometheus_config }}"
@@ -186,6 +194,37 @@
     API_IMAGE: "{{ api_image | default('') }}"
     FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
     WORKER_IMAGE: "{{ worker_image | default('') }}"
+
+- name: Проверить конфигурацию HAProxy
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - run
+      - --rm
+      - --no-deps
+      - --entrypoint
+      - haproxy
+      - haproxy
+      - -c
+      - -f
+      - /usr/local/etc/haproxy/haproxy.cfg
+    chdir: "{{ tickets_dir }}"
+  changed_when: false
+  when:
+    - tickets_haproxy_config is defined
+    - not ansible_check_mode
+
+- name: Запустить HAProxy
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - haproxy
+    dependencies: false
+    state: present
+    wait: true
+    recreate: "{{ 'always' if tickets_haproxy_config_copy.changed else 'auto' }}"
+  when: tickets_haproxy_config is defined
 
 - name: Настроить HTTPS после запуска frontend
   ansible.builtin.include_role:

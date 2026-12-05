@@ -40,6 +40,7 @@
     src: "{{ playbook_dir }}/../../deploy/nginx.conf"
     dest: "{{ tickets_dir }}/nginx.conf"
     mode: '0644'
+  register: tickets_nginx_config_copy
 
 - name: Скопировать конфигурацию HAProxy
   ansible.builtin.copy:
@@ -182,11 +183,11 @@
     - vault_postgres_monitor_password is defined
     - not ansible_check_mode
 
-- name: Запустить frontend и его зависимости
+- name: Запустить API и worker
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"
     services:
-      - frontend
+      - api
       - worker
     state: present
     wait: true
@@ -225,6 +226,18 @@
     wait: true
     recreate: "{{ 'always' if tickets_haproxy_config_copy.changed else 'auto' }}"
   when: tickets_haproxy_config is defined
+
+- name: Запустить frontend
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - frontend
+    dependencies: false
+    state: present
+    wait: true
+    recreate: "{{ 'always' if tickets_nginx_config_copy.changed else 'auto' }}"
+  environment:
+    FRONTEND_IMAGE: "{{ frontend_image | default('') }}"
 
 - name: Настроить HTTPS после запуска frontend
   ansible.builtin.include_role:

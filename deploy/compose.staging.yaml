@@ -2,6 +2,8 @@ name: tickets-staging
 
 services:
   postgres:
+    ports:
+      - "10.30.0.10:5432:5432"
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: tickets
@@ -48,6 +50,7 @@ services:
 
   api2:
     <<: *tickets_api
+    profiles: ["local-replica"]
 
   worker:
     image: "${WORKER_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9}"
@@ -135,6 +138,8 @@ services:
       - /:/host:ro,rslave
 
   tempo:
+    ports:
+      - "10.30.0.10:4317:4317"
     image: grafana/tempo:2.9.0
     restart: unless-stopped
     command:

@@ -1,0 +1,45 @@
+- name: Подготовить выделенную VM для второй реплики staging API
+  hosts: staging_api
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Дождаться SSH и Python на новой VM
+      ansible.builtin.wait_for_connection:
+        timeout: 180
+
+    - name: Дождаться завершения cloud-init
+      ansible.builtin.command:
+        argv: [cloud-init, status, --wait, --format=json]
+      register: tickets_api_vm_cloud_init
+      changed_when: false
+      failed_when: tickets_api_vm_cloud_init.rc not in [0, 2]
+      when: not ansible_check_mode
+
+    - name: Проверить завершение cloud-init без критических ошибок
+      ansible.builtin.assert:
+        that:
+          - (tickets_api_vm_cloud_init.stdout | from_json).status == 'done'
+          - ((tickets_api_vm_cloud_init.stdout | from_json).errors | default([]) | length) == 0
+        fail_msg: cloud-init не завершился или сообщил о критических ошибках.
+      when: not ansible_check_mode
+
+    - name: Показать восстанавливаемые ошибки cloud-init
+      ansible.builtin.debug:
+        msg: "{{ (tickets_api_vm_cloud_init.stdout | from_json).recoverable_errors | default({}) }}"
+      when:
+        - not ansible_check_mode
+        - tickets_api_vm_cloud_init.rc == 2
+
+    - name: Настроить приватный интерфейс API VM
+      ansible.builtin.import_role:
+        name: private_network
+
+    - name: Установить и запустить Docker
+      ansible.builtin.import_tasks: tasks/docker.yml
+
+    - name: Разрешить CI обновлять удалённую реплику
+      ansible.builtin.lineinfile:
+        path: /root/.ssh/authorized_keys
+        line: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/files/tickets-staging-ci.pub') }}"
+        state: present

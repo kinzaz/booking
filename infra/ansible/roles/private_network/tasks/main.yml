@@ -1,0 +1,64 @@
+- name: Прочитать MAC приватного интерфейса
+  ansible.builtin.slurp:
+    src: "/sys/class/net/{{ tickets_private_network.interface }}/address"
+  register: tickets_private_mac
+
+- name: Убедиться, что выбран нужный сетевой адаптер
+  ansible.builtin.assert:
+    that:
+      - (tickets_private_mac.content | b64decode | trim | lower) == (tickets_private_network.macaddress | lower)
+    fail_msg: MAC интерфейса не совпадает с приватным портом. Настройка сети остановлена.
+
+- name: Доставить отдельную конфигурацию приватного интерфейса
+  ansible.builtin.template:
+    src: 60-staging-private.yaml.j2
+    dest: /etc/netplan/60-staging-private.yaml
+    owner: root
+    group: root
+    mode: '0600'
+  register: tickets_private_netplan
+
+- name: Настроить и проверить приватный адрес
+  when: not ansible_check_mode
+  block:
+    - name: Прочитать текущие IPv4-адреса приватного интерфейса
+      ansible.builtin.command:
+        argv: [ip, -j, -4, address, show, dev, "{{ tickets_private_network.interface }}"]
+      register: tickets_private_addresses_before
+      changed_when: false
+
+    - name: Применить настройки при изменении файла или отсутствии адреса
+      when: >-
+        tickets_private_netplan.changed or
+        (tickets_private_addresses_before.stdout | from_json
+         | map(attribute='addr_info') | flatten
+         | selectattr('local', 'equalto', tickets_private_network.expected_address)
+         | list | length) == 0
+      block:
+        - name: Проверить Netplan и сгенерировать конфигурацию networkd
+          ansible.builtin.command:
+            argv: [netplan, generate]
+          changed_when: false
+
+        - name: Перечитать конфигурацию networkd
+          ansible.builtin.command:
+            argv: [networkctl, reload]
+          changed_when: true
+
+        - name: Применить настройки приватного интерфейса
+          ansible.builtin.command:
+            argv: [networkctl, reconfigure, "{{ tickets_private_network.interface }}"]
+          changed_when: true
+
+    - name: Дождаться адреса приватного порта
+      ansible.builtin.command:
+        argv: [ip, -j, -4, address, show, dev, "{{ tickets_private_network.interface }}"]
+      register: tickets_private_addresses_after
+      changed_when: false
+      until: >-
+        (tickets_private_addresses_after.stdout | from_json
+         | map(attribute='addr_info') | flatten
+         | selectattr('local', 'equalto', tickets_private_network.expected_address)
+         | list | length) > 0
+      retries: 10
+      delay: 1

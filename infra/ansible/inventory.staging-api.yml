@@ -1,0 +1,10 @@
+"staging_api":
+  "hosts":
+    "tickets-staging-api2":
+      "ansible_host": "10.30.0.20"
+      "ansible_ssh_common_args": "-o ProxyJump=root@178.72.184.147"
+      "ansible_user": "root"
+      "tickets_private_network":
+        "expected_address": "10.30.0.20"
+        "interface": "eth1"
+        "macaddress": "fa:16:3e:d7:fa:7d"

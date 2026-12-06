@@ -10,9 +10,9 @@ const profiles = {
   normal: { executor: 'constant-vus', vus: 5, duration: '30s' },
   booking_ab: {
     executor: 'constant-arrival-rate',
-    rate: 60,
+    rate: Number(__ENV.RATE || 60),
     timeUnit: '1s',
-    duration: '30s',
+    duration: __ENV.DURATION || '30s',
     preAllocatedVUs: 16,
     maxVUs: 48,
   },

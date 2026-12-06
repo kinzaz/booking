@@ -1,0 +1,73 @@
+- name: Прочитать образ запущенной первой реплики
+  ansible.builtin.command:
+    argv: [docker, compose, images, -q, api]
+    chdir: "{{ tickets_dir }}"
+  register: tickets_running_api_id
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Определить digest образа первой реплики
+  ansible.builtin.command:
+    argv: [docker, image, inspect, "{{ tickets_running_api_id.stdout | trim }}", --format, "{{ '{{index .RepoDigests 0}}' }}"]
+  register: tickets_running_api_digest
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Добавить удалённую VM для делегирования задач
+  ansible.builtin.add_host:
+    name: tickets-staging-api2-deploy
+    ansible_host: 10.30.0.20
+    ansible_user: root
+    ansible_ssh_common_args: >-
+      -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes
+      -o 'ProxyCommand=ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes
+      {% if ansible_private_key_file is defined %}-i {{ ansible_private_key_file | quote }}{% endif %}
+      -W %h:%p root@178.72.184.147'
+
+- name: Подготовить Tempo для удалённых трасс
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services: [tempo]
+    dependencies: false
+    state: present
+    wait: true
+
+- name: Развернуть удалённый API
+  delegate_to: tickets-staging-api2-deploy
+  when: not ansible_check_mode
+  block:
+    - name: Войти в реестр на API VM
+      community.docker.docker_login:
+        registry_url: cr.selcloud.ru
+        username: "{{ vault_selectel_registry_username }}"
+        password: "{{ vault_selectel_registry_password }}"
+      no_log: true
+
+    - name: Создать каталог удалённого API
+      ansible.builtin.file:
+        path: /opt/tickets-api
+        state: directory
+        mode: '0750'
+
+    - name: Доставить Compose удалённого API
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../deploy/compose.staging-api.yaml"
+        dest: /opt/tickets-api/compose.yaml
+        mode: '0644'
+
+    - name: Записать окружение удалённого API
+      ansible.builtin.copy:
+        dest: /opt/tickets-api/.env
+        mode: '0600'
+        content: |
+          API_IMAGE={{ api_image | default(tickets_running_api_digest.stdout | trim, true) }}
+          DATABASE_URL=postgres://tickets_app:{{ vault_postgres_app_password | urlencode }}@10.30.0.10:5432/tickets?sslmode=disable
+      no_log: true
+      diff: false
+
+    - name: Запустить удалённый API и дождаться готовности
+      community.docker.docker_compose_v2:
+        project_src: /opt/tickets-api
+        state: present
+        wait: true
+        wait_timeout: 120

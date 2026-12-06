@@ -1,0 +1,4 @@
+tickets_private_network:
+  interface: eth1
+  macaddress: "fa:16:3e:e8:9c:4b"
+  expected_address: "10.30.0.10"

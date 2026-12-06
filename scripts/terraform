@@ -10,8 +10,20 @@ import sys
 root = Path(__file__).resolve().parent.parent
 credentials = root / ".terraform-credentials.json"
 secret_names = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "OS_PASSWORD", "TWC_TOKEN")
+arguments = sys.argv[1:]
+environment_name = "prod"
+if arguments[:1] == ["--environment"]:
+    if len(arguments) < 2 or arguments[1] not in ("prod", "staging"):
+        sys.exit("Используй --environment prod или --environment staging.")
+    environment_name = arguments[1]
+    arguments = arguments[2:]
+terraform_directory = root / {
+    "prod": "infra/terraform",
+    "staging": "infra/terraform-staging",
+}[environment_name]
+required_secret_names = secret_names if environment_name == "prod" else secret_names[:3]
 
-if sys.argv[1:] == ["configure"]:
+if arguments == ["configure"]:
     values = {}
     for name in secret_names:
         value = getpass.getpass(f"{name}: ")
@@ -31,7 +43,7 @@ if credentials.stat().st_mode & 0o077:
     sys.exit("Ограничь права: chmod 600 .terraform-credentials.json")
 with credentials.open() as stream:
     values = json.load(stream)
-if any(not values.get(name) for name in secret_names):
+if any(not values.get(name) for name in required_secret_names):
     sys.exit("Credentials неполные. Выполни scripts/terraform configure.")
 
 environment = os.environ.copy()
@@ -42,11 +54,13 @@ environment.update({
     "OS_REGION_NAME": "ru-3",
     "OS_USERNAME": "terraform-lab",
 })
-environment.update({name: values[name] for name in secret_names})
+environment.update({name: values[name] for name in required_secret_names})
+if environment_name == "staging":
+    environment["TF_VAR_selectel_password"] = values["OS_PASSWORD"]
 for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN"):
     environment.pop(name, None)
 result = subprocess.run(
-    ["terraform", f"-chdir={root / 'infra/terraform'}", *sys.argv[1:]],
+    ["terraform", f"-chdir={terraform_directory}", *arguments],
     env=environment,
 )
 sys.exit(result.returncode)

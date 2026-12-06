@@ -206,7 +206,13 @@
     wait: true
   environment:
     API_IMAGE: "{{ api_image | default('') }}"
-  when: tickets_haproxy_config is defined
+  when:
+    - tickets_haproxy_config is defined
+    - not (tickets_remote_api_enabled | default(false) | bool)
+
+- name: Подготовить удалённую реплику до переключения балансировщика
+  ansible.builtin.include_tasks: remote-api.yml
+  when: tickets_remote_api_enabled | default(false) | bool
 
 - name: Проверить конфигурацию HAProxy
   ansible.builtin.command:
@@ -239,6 +245,15 @@
     recreate: "{{ 'always' if tickets_haproxy_config_copy.changed else 'auto' }}"
   register: tickets_haproxy_start
   when: tickets_haproxy_config is defined
+
+- name: Остановить прежнюю локальную вторую реплику после переключения HAProxy
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services: [api2]
+    profiles: [local-replica]
+    dependencies: false
+    state: stopped
+  when: tickets_remote_api_enabled | default(false) | bool
 
 - name: Запустить frontend
   community.docker.docker_compose_v2:

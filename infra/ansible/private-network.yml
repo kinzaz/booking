@@ -1,0 +1,14 @@
+- name: Настроить приватный интерфейс staging
+  hosts: staging
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Проверить наличие параметров приватного интерфейса
+      ansible.builtin.assert:
+        that:
+          - tickets_private_network is defined
+
+    - name: Настроить приватную сеть
+      ansible.builtin.import_role:
+        name: private_network

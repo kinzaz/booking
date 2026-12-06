@@ -1,0 +1,12 @@
+network:
+  version: 2
+  ethernets:
+    staging-private:
+      renderer: networkd
+      match:
+        macaddress: "{{ tickets_private_network.macaddress }}"
+      dhcp4: true
+      optional: true
+      dhcp4-overrides:
+        use-routes: false
+        use-dns: false

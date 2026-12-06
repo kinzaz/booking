@@ -4,6 +4,12 @@
   gather_facts: false
 
   tasks:
+    - name: Настроить приватный интерфейс staging
+      ansible.builtin.import_role:
+        name: private_network
+      when: tickets_private_network is defined
+      tags: [private_network]
+
     - name: Разрешить вход на staging по ключу GitHub Actions
       ansible.builtin.lineinfile:
         path: /root/.ssh/authorized_keys

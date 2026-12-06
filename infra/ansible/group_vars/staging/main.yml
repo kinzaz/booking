@@ -12,3 +12,4 @@ public_https_domain_enabled: true
 public_https_email: kinzazdev579@gmail.com
 tickets_haproxy_config: haproxy.staging.cfg
 tickets_nginx_config: nginx.staging.conf
+tickets_remote_api_enabled: true

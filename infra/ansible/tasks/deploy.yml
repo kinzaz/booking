@@ -83,14 +83,60 @@
   register: tickets_grafana_config_copy
   when: vault_grafana_admin_password is defined
 
+- name: Прочитать текущие образы для ручного деплоя без параметров CI
+  ansible.builtin.command:
+    argv:
+      - docker
+      - container
+      - ls
+      - --all
+      - --filter
+      - "label=com.docker.compose.project.working_dir={{ tickets_dir }}"
+      - --filter
+      - "label=com.docker.compose.service={{ item }}"
+      - --format
+      - "{{ '{{.ID}}' }}"
+  loop: [api, frontend, worker]
+  when: not lookup('ansible.builtin.vars', item ~ '_image', default='')
+  register: tickets_existing_images
+  changed_when: false
+  check_mode: false
+
+- name: Проверить наличие образа для каждого сервиса
+  ansible.builtin.assert:
+    that:
+      - item.stdout_lines | length == 1
+    fail_msg: "Передай {{ item.item }}_image явно: текущий образ сервиса не удалось однозначно определить."
+  loop: "{{ tickets_existing_images.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not (item.skipped | default(false))
+
+- name: Прочитать исходную ссылку образа контейнера
+  ansible.builtin.command:
+    argv: [docker, container, inspect, "{{ item.stdout_lines[0] }}", --format, "{{ '{{.Config.Image}}' }}"]
+  loop: "{{ tickets_existing_images.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not (item.skipped | default(false))
+  register: tickets_existing_image_refs
+  changed_when: false
+  check_mode: false
+
+- name: Сохранить текущие образы при отсутствии параметров CI
+  ansible.builtin.set_fact:
+    "{{ item.item.item }}_image": "{{ item.stdout | trim }}"
+  loop: "{{ tickets_existing_image_refs.results }}"
+  loop_control:
+    label: "{{ item.item.item }}"
+  when: not (item.skipped | default(false))
+
 - name: Записать пароль PostgreSQL в файл окружения Compose
   ansible.builtin.copy:
     dest: "{{ tickets_dir }}/.env"
     content: |
       {% for service in ['api', 'frontend', 'worker'] %}
-      {% if vars.get(service ~ '_image') %}
-      {{ service | upper }}_IMAGE={{ vars[service ~ '_image'] }}
-      {% endif %}
+      {{ service | upper }}_IMAGE={{ lookup('ansible.builtin.vars', service ~ '_image') }}
       {% endfor %}
       {{ tickets_password_variable }}={{ vault_postgres_password }}
       {% if tickets_separate_migrations | default(false) %}

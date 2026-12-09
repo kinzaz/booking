@@ -55,13 +55,19 @@
         dest: /opt/tickets-api/compose.yaml
         mode: '0644'
 
+    - name: Доставить CA managed PostgreSQL на API VM
+      ansible.builtin.get_url:
+        url: https://storage.dbaas.selcloud.ru/CA.pem
+        dest: /opt/tickets-api/selectel-dbaas-ca.pem
+        mode: '0644'
+
     - name: Записать окружение удалённого API
       ansible.builtin.copy:
         dest: /opt/tickets-api/.env
         mode: '0600'
         content: |
           API_IMAGE={{ api_image | default(tickets_running_api_digest.stdout | trim, true) }}
-          DATABASE_URL=postgres://tickets_app:{{ vault_postgres_app_password | urlencode }}@10.30.0.10:5432/tickets?sslmode=disable
+          MANAGED_POSTGRES_APP_URL=postgres://tickets_app:{{ vault_managed_postgres_app_password | urlencode }}@master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
       no_log: true
       diff: false
 

@@ -1,7 +1,7 @@
 tickets_dir: /opt/tickets-staging
 tickets_compose_file: compose.staging.yaml
 tickets_password_variable: POSTGRES_PASSWORD
-tickets_separate_migrations: true
+tickets_separate_migrations: false
 tickets_app_password_variable: STAGING_POSTGRES_APP_PASSWORD
 tickets_prometheus_config: prometheus.staging.yml
 tickets_prometheus_rules: alerts.staging.yml

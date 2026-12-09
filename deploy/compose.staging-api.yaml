@@ -6,7 +6,7 @@ services:
     ports:
       - "10.30.0.20:8080:8080"
     environment:
-      DATABASE_URL: "${DATABASE_URL:?задай DATABASE_URL}"
+      DATABASE_URL: "${MANAGED_POSTGRES_APP_URL:?задай MANAGED_POSTGRES_APP_URL}"
       APP_ENV: staging
       BOOKING_TTL: "${BOOKING_TTL:-15m}"
       SEED_DEMO: "false"
@@ -14,6 +14,8 @@ services:
       OTEL_SERVICE_NAME: tickets-api
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://10.30.0.10:4317
     stop_grace_period: 20s
+    volumes:
+      - ./selectel-dbaas-ca.pem:/etc/ssl/certs/selectel-dbaas-ca.pem:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
       interval: 2s

@@ -22,16 +22,15 @@ services:
     profiles: ["migration"]
     command: ["migrate"]
     environment:
-      DATABASE_URL: "postgres://tickets:${POSTGRES_PASSWORD:?задай POSTGRES_PASSWORD}@postgres:5432/tickets?sslmode=disable"
-      SEED_DEMO: "true"
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "${MANAGED_POSTGRES_MIGRATE_URL:?задай MANAGED_POSTGRES_MIGRATE_URL}"
+      SEED_DEMO: "false"
+    volumes:
+      - ./selectel-dbaas-ca.pem:/etc/ssl/certs/selectel-dbaas-ca.pem:ro
 
   api: &tickets_api
     image: "${API_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-api@sha256:05093681f16585bc3a952881633096a3197b551f266e5d6c784a3b1e729ceb1f}"
     environment:
-      DATABASE_URL: "postgres://tickets_app:${STAGING_POSTGRES_APP_PASSWORD:?задай STAGING_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
+      DATABASE_URL: "${MANAGED_POSTGRES_APP_URL:?задай MANAGED_POSTGRES_APP_URL}"
       BOOKING_TTL: ${BOOKING_TTL:-15m}
       SEED_DEMO: "false"
       RUN_MIGRATIONS: "false"
@@ -39,9 +38,8 @@ services:
       OTEL_SERVICE_NAME: tickets-api
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://tempo:4317"
     stop_grace_period: 20s
-    depends_on:
-      postgres:
-        condition: service_healthy
+    volumes:
+      - ./selectel-dbaas-ca.pem:/etc/ssl/certs/selectel-dbaas-ca.pem:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
       interval: 2s
@@ -55,10 +53,12 @@ services:
   worker:
     image: "${WORKER_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-worker@sha256:812b52d7248cf55d2203fa43aa960bb2016120735abd8eb831ff675185d6c1e9}"
     environment:
-      DATABASE_URL: "postgres://tickets_app:${STAGING_POSTGRES_APP_PASSWORD:?задай STAGING_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
+      DATABASE_URL: "${MANAGED_POSTGRES_APP_URL:?задай MANAGED_POSTGRES_APP_URL}"
       APP_ENV: staging
       OTEL_SERVICE_NAME: tickets-worker
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://tempo:4317"
+    volumes:
+      - ./selectel-dbaas-ca.pem:/etc/ssl/certs/selectel-dbaas-ca.pem:ro
     depends_on:
       api:
         condition: service_healthy

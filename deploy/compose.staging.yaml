@@ -111,18 +111,6 @@ services:
       - ./selectel-dbaas-metrics-token:/etc/prometheus/selectel-dbaas-metrics-token:ro
       - prometheus-data:/prometheus
 
-  postgres-exporter:
-    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
-    restart: unless-stopped
-    command:
-      - --datasource.uri=postgres:5432/tickets?sslmode=disable
-    environment:
-      DATA_SOURCE_USER: tickets_monitor
-      DATA_SOURCE_PASS: "${POSTGRES_MONITOR_PASSWORD:?задай POSTGRES_MONITOR_PASSWORD}"
-    depends_on:
-      postgres:
-        condition: service_healthy
-
   node-exporter:
     image: quay.io/prometheus/node-exporter:v1.13.1
     restart: unless-stopped

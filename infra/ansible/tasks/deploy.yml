@@ -21,6 +21,12 @@
     state: directory
     mode: '0750'
 
+- name: Удалить прежний локальный postgres-exporter staging
+  community.docker.docker_container:
+    name: tickets-staging-postgres-exporter-1
+    state: absent
+  when: inventory_hostname in groups.get('staging', [])
+
 - name: Доставить сценарии контрольной нагрузки на staging
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../load/"
@@ -160,7 +166,7 @@
       {% if tickets_separate_migrations | default(false) %}
       {{ tickets_app_password_variable }}={{ vault_postgres_app_password }}
       {% endif %}
-      {% if vault_postgres_monitor_password is defined %}
+      {% if vault_postgres_monitor_password is defined and inventory_hostname not in groups.get('staging', []) %}
       POSTGRES_MONITOR_PASSWORD={{ vault_postgres_monitor_password }}
       {% endif %}
       {% if vault_grafana_admin_password is defined %}
@@ -249,6 +255,7 @@
   no_log: true
   when:
     - vault_postgres_monitor_password is defined
+    - inventory_hostname not in groups.get('staging', [])
     - not ansible_check_mode
 
 - name: Запустить API и worker
@@ -353,7 +360,9 @@
       - postgres-exporter
     state: present
     wait: true
-  when: vault_postgres_monitor_password is defined
+  when:
+    - vault_postgres_monitor_password is defined
+    - inventory_hostname not in groups.get('staging', [])
 
 - name: Запустить exporter ресурсов VM
   community.docker.docker_compose_v2:

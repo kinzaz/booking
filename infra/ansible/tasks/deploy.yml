@@ -42,6 +42,17 @@
     mode: '0644'
   when: inventory_hostname in groups.get('staging', [])
 
+- name: Доставить токен метрик Selectel для Prometheus
+  ansible.builtin.copy:
+    dest: "{{ tickets_dir }}/selectel-dbaas-metrics-token"
+    content: "{{ vault_selectel_dbaas_metrics_token | trim }}"
+    owner: '65534'
+    group: '65534'
+    mode: '0400'
+  no_log: true
+  diff: false
+  when: inventory_hostname in groups.get('staging', [])
+
 - name: Скопировать конфигурацию Nginx
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../deploy/{{ tickets_nginx_config | default('nginx.conf') }}"

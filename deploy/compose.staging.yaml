@@ -97,6 +97,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.16.0
+    user: "65534:65534"
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -107,6 +108,7 @@ services:
     volumes:
       - ./prometheus.staging.yml:/etc/prometheus/prometheus.yml:ro
       - ./alerts.staging.yml:/etc/prometheus/alerts.yml:ro
+      - ./selectel-dbaas-metrics-token:/etc/prometheus/selectel-dbaas-metrics-token:ro
       - prometheus-data:/prometheus
 
   postgres-exporter:

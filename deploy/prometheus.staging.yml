@@ -23,6 +23,24 @@ scrape_configs:
         labels:
           environment: staging
 
+  - job_name: tickets-postgres-managed
+    scrape_interval: 1m
+    scrape_timeout: 15s
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/selectel-dbaas-metrics-token
+    static_configs:
+      - targets:
+          - ru-3.dbaas.selcloud.ru
+        labels:
+          environment: staging
+    metric_relabel_configs:
+      - source_labels: [ds_id]
+        regex: 04e84a65-88a1-4430-a3eb-0d110bb55e37
+        action: keep
+
   - job_name: tickets-node
     static_configs:
       - targets:

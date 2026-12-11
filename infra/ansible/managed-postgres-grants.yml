@@ -10,11 +10,6 @@
       host={{ managed_postgres_host }} port=5432 dbname=tickets user=tickets
       sslmode=verify-full sslrootcert=/tmp/selectel-dbaas-ca.pem
 
-  vars_prompt:
-    - name: managed_postgres_owner_password
-      prompt: Пароль владельца managed PostgreSQL tickets
-      private: true
-
   tasks:
     - name: Скачать корневой сертификат Selectel
       ansible.builtin.get_url:
@@ -28,38 +23,19 @@
         dest: "{{ managed_postgres_dir }}/managed-runtime-grants.sql"
         mode: '0644'
 
-    - name: Доставить CA в контейнер клиентских утилит PostgreSQL
-      ansible.builtin.command:
-        argv:
-          - docker
-          - compose
-          - cp
-          - "{{ managed_postgres_dir }}/selectel-dbaas-ca.pem"
-          - postgres:/tmp/selectel-dbaas-ca.pem
-        chdir: "{{ managed_postgres_dir }}"
-      changed_when: false
-
-    - name: Доставить SQL в контейнер клиентских утилит PostgreSQL
-      ansible.builtin.command:
-        argv:
-          - docker
-          - compose
-          - cp
-          - "{{ managed_postgres_dir }}/managed-runtime-grants.sql"
-          - postgres:/tmp/managed-runtime-grants.sql
-        chdir: "{{ managed_postgres_dir }}"
-      changed_when: false
-
     - name: Выдать минимальные права tickets_app в managed PostgreSQL
       ansible.builtin.command:
         argv:
           - docker
-          - compose
-          - exec
-          - -T
+          - run
+          - --rm
           - -e
           - PGPASSWORD
-          - postgres
+          - -v
+          - "{{ managed_postgres_dir }}/selectel-dbaas-ca.pem:/tmp/selectel-dbaas-ca.pem:ro"
+          - -v
+          - "{{ managed_postgres_dir }}/managed-runtime-grants.sql:/tmp/managed-runtime-grants.sql:ro"
+          - postgres:16-alpine
           - psql
           - -X
           - -v
@@ -69,5 +45,5 @@
           - /tmp/managed-runtime-grants.sql
         chdir: "{{ managed_postgres_dir }}"
       environment:
-        PGPASSWORD: "{{ managed_postgres_owner_password }}"
+        PGPASSWORD: "{{ vault_managed_postgres_owner_password }}"
       no_log: true

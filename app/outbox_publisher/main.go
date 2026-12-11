@@ -57,7 +57,9 @@ func main() {
 		if err != nil && ctx.Err() == nil {
 			slog.Error("outbox publish failed", "error", err)
 		}
-		if published {
+		if published != nil {
+			slog.Info("outbox published", "outbox_id", published.OutboxID,
+				"booking_id", published.BookingID, "task_id", published.TaskID)
 			continue
 		}
 		select {

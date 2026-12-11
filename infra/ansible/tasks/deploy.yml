@@ -197,6 +197,17 @@
   no_log: true
   diff: false
 
+- name: Остановить очередь на staging при выключенном переключателе
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - outbox-publisher
+      - confirmation-consumer
+    state: stopped
+  when:
+    - inventory_hostname in groups.get('staging', [])
+    - not (tickets_queue_enabled | default(false) | bool)
+
 - name: Подготовить PostgreSQL для миграций
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"

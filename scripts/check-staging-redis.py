@@ -72,6 +72,15 @@ with socket.create_connection((host, 6380), timeout=10) as sock:
                         print(setting + "=" + str(result[1]))
                     except RuntimeError as error:
                         print(setting + " unavailable: " + str(error))
+                try:
+                    info = command(stream, "INFO", "memory")
+                    fields = dict(line.split(":", 1) for line in info.splitlines()
+                                  if ":" in line and not line.startswith("#"))
+                    for setting in ("maxmemory", "maxmemory_policy"):
+                        if setting in fields:
+                            print("INFO " + setting + "=" + fields[setting])
+                except RuntimeError as error:
+                    print("INFO memory unavailable: " + str(error))
             elif mode == "demo":
                 name = params["stream"]
                 group = "week17-lab"

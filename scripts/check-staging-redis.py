@@ -16,10 +16,12 @@ CA_PATH = "/opt/tickets-staging/selectel-dbaas-ca.pem"
 SSH_HOST = "root@178.72.184.147"
 
 REMOTE = r'''
+from datetime import datetime, timezone
 import json
 import socket
 import ssl
 import sys
+from urllib.request import urlopen
 
 params = json.loads(sys.stdin.readline())
 host = params["host"]
@@ -103,15 +105,35 @@ with socket.create_connection((host, 6380), timeout=10) as sock:
                     print("pending_after_ack=" + str(pending[0]))
                 finally:
                     print("cleanup_deleted_stream=" + str(command(stream, "DEL", name)))
+            elif mode == "duplicate":
+                booking_id = params["booking_id"]
+                with urlopen("http://127.0.0.1:8080/api/bookings/" + booking_id, timeout=5) as reply:
+                    booking = json.load(reply)
+                if booking.get("id") != booking_id or not booking.get("confirmation_at"):
+                    raise RuntimeError("booking must already have confirmation_at")
+                print("confirmation_before=" + booking["confirmation_at"])
+                created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                task_id = command(stream, "XADD", "tickets:confirm:v1", "*",
+                                  "version", "1", "type", "confirm_booking",
+                                  "booking_id", booking_id, "created_at", created_at)
+                print("duplicate_task_id=" + task_id)
             else:
                 raise RuntimeError("Unknown mode")
 '''
 
 
 def main():
-    if sys.argv[1:] not in ([], ["--demo-stream"], ["--go-demo"]):
-        sys.exit("Usage: python3 scripts/check-staging-redis.py [--demo-stream|--go-demo]")
-    mode = "demo" if sys.argv[1:] else "check"
+    arguments = sys.argv[1:]
+    duplicate = len(arguments) == 2 and arguments[0] == "--duplicate-booking"
+    if arguments not in ([], ["--demo-stream"], ["--go-demo"]) and not duplicate:
+        sys.exit("Usage: python3 scripts/check-staging-redis.py [--demo-stream|--go-demo|--duplicate-booking UUID]")
+    booking_id = ""
+    if duplicate:
+        try:
+            booking_id = str(uuid.UUID(arguments[1]))
+        except ValueError:
+            sys.exit("--duplicate-booking requires a valid UUID")
+    mode = "duplicate" if duplicate else ("demo" if arguments else "check")
     credentials = ROOT / ".terraform-credentials.json"
     try:
         with credentials.open() as stream:
@@ -125,7 +147,7 @@ def main():
         cwd=ROOT, capture_output=True, text=True, check=True,
     )
     host = json.loads(output.stdout)["master"]
-    if sys.argv[1:] == ["--go-demo"]:
+    if arguments == ["--go-demo"]:
         with tempfile.TemporaryDirectory(prefix="tickets-go-redis-lab-") as temp_dir:
             binary = Path(temp_dir) / "queue-lab"
             subprocess.run(
@@ -154,7 +176,8 @@ def main():
     result = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", SSH_HOST, "python3 -c " + shlex.quote(REMOTE)],
         input=json.dumps({"host": host, "password": password, "ca_path": CA_PATH,
-                          "mode": mode, "stream": "tickets:week17:lab:" + uuid.uuid4().hex}) + "\n",
+                          "mode": mode, "stream": "tickets:week17:lab:" + uuid.uuid4().hex,
+                          "booking_id": booking_id}) + "\n",
         capture_output=True, text=True, timeout=30,
     )
     if result.returncode:

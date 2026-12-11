@@ -155,6 +155,16 @@
     label: "{{ item.item.item }}"
   when: not (item.skipped | default(false))
 
+- name: Проверить секрет Redis перед включением очереди
+  ansible.builtin.assert:
+    that:
+      - vault_staging_redis_password is defined
+      - vault_staging_redis_password | length > 0
+  when:
+    - inventory_hostname in groups.get('staging', [])
+    - tickets_queue_enabled | default(false) | bool
+  no_log: true
+
 - name: Записать пароль PostgreSQL в файл окружения Compose
   ansible.builtin.copy:
     dest: "{{ tickets_dir }}/.env"
@@ -175,6 +185,11 @@
       {% if inventory_hostname in groups.get('staging', []) %}
       MANAGED_POSTGRES_APP_URL=postgres://tickets_app:{{ vault_managed_postgres_app_password | urlencode }}@master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
       MANAGED_POSTGRES_MIGRATE_URL=postgres://tickets:{{ vault_managed_postgres_owner_password | urlencode }}@master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
+      QUEUE_CONFIRMATIONS={{ tickets_queue_enabled | default(false) | bool | lower }}
+      {% if tickets_queue_enabled | default(false) | bool %}
+      STAGING_REDIS_ADDR={{ staging_redis_addr }}
+      STAGING_REDIS_PASSWORD={{ vault_staging_redis_password }}
+      {% endif %}
       {% endif %}
     owner: root
     group: root
@@ -258,12 +273,11 @@
     - inventory_hostname not in groups.get('staging', [])
     - not ansible_check_mode
 
-- name: Запустить API и worker
+- name: Запустить первую API
   community.docker.docker_compose_v2:
     project_src: "{{ tickets_dir }}"
     services:
       - api
-      - worker
     state: present
     wait: true
   environment:
@@ -288,6 +302,28 @@
 - name: Подготовить удалённую реплику до переключения балансировщика
   ansible.builtin.include_tasks: remote-api.yml
   when: tickets_remote_api_enabled | default(false) | bool
+
+- name: Запустить издателя и потребителя очереди на staging
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - outbox-publisher
+      - confirmation-consumer
+    state: present
+    wait: true
+  when:
+    - inventory_hostname in groups.get('staging', [])
+    - tickets_queue_enabled | default(false) | bool
+
+- name: Запустить worker после обеих API и очереди
+  community.docker.docker_compose_v2:
+    project_src: "{{ tickets_dir }}"
+    services:
+      - worker
+    state: present
+    wait: true
+  environment:
+    WORKER_IMAGE: "{{ worker_image | default('') }}"
 
 - name: Проверить конфигурацию HAProxy
   ansible.builtin.command:

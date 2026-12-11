@@ -34,6 +34,7 @@ services:
       BOOKING_TTL: ${BOOKING_TTL:-15m}
       SEED_DEMO: "false"
       RUN_MIGRATIONS: "false"
+      QUEUE_CONFIRMATIONS: "${QUEUE_CONFIRMATIONS:-false}"
       APP_ENV: staging
       OTEL_SERVICE_NAME: tickets-api
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://tempo:4317"
@@ -55,6 +56,7 @@ services:
     environment:
       DATABASE_URL: "${MANAGED_POSTGRES_APP_URL:?задай MANAGED_POSTGRES_APP_URL}"
       APP_ENV: staging
+      QUEUE_CONFIRMATIONS: "${QUEUE_CONFIRMATIONS:-false}"
       OTEL_SERVICE_NAME: tickets-worker
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://tempo:4317"
     volumes:
@@ -62,6 +64,32 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+  outbox-publisher:
+    profiles: ["queue"]
+    image: "${WORKER_IMAGE:?задай WORKER_IMAGE}"
+    entrypoint: ["/usr/local/bin/outbox-publisher"]
+    environment:
+      DATABASE_URL: "${MANAGED_POSTGRES_APP_URL:?задай MANAGED_POSTGRES_APP_URL}"
+      REDIS_ADDR: "${STAGING_REDIS_ADDR:-}"
+      REDIS_PASSWORD: "${STAGING_REDIS_PASSWORD:-}"
+      REDIS_CA_FILE: /etc/ssl/certs/selectel-dbaas-ca.pem
+    volumes:
+      - ./selectel-dbaas-ca.pem:/etc/ssl/certs/selectel-dbaas-ca.pem:ro
+    restart: unless-stopped
+
+  confirmation-consumer:
+    profiles: ["queue"]
+    image: "${WORKER_IMAGE:?задай WORKER_IMAGE}"
+    entrypoint: ["/usr/local/bin/confirmation-consumer"]
+    environment:
+      DATABASE_URL: "${MANAGED_POSTGRES_APP_URL:?задай MANAGED_POSTGRES_APP_URL}"
+      REDIS_ADDR: "${STAGING_REDIS_ADDR:-}"
+      REDIS_PASSWORD: "${STAGING_REDIS_PASSWORD:-}"
+      REDIS_CA_FILE: /etc/ssl/certs/selectel-dbaas-ca.pem
+    volumes:
+      - ./selectel-dbaas-ca.pem:/etc/ssl/certs/selectel-dbaas-ca.pem:ro
+    restart: unless-stopped
 
   frontend:
     image: "${FRONTEND_IMAGE:-cr.selcloud.ru/tickets-lab/tickets-frontend@sha256:e94f6614e3b063a16ca7606c68af016a755e0fb962c8b75dee42e582002d1bda}"

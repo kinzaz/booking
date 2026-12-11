@@ -191,6 +191,11 @@ func Create(ctx context.Context, db *sql.DB, key, eventID string, quantity int, 
 	if err != nil {
 		return Reservation{}, err
 	}
+	if os.Getenv("QUEUE_CONFIRMATIONS") == "true" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO confirmation_outbox (booking_id) VALUES ($1)`, r.ID); err != nil {
+			return Reservation{}, err
+		}
+	}
 	return r, tx.Commit()
 }
 
@@ -237,10 +242,12 @@ func Process(ctx context.Context, db *sql.DB) (int64, int64, error) {
 		}
 		expired += n
 	}
+
+	if os.Getenv("QUEUE_CONFIRMATIONS") == "true" {
+		return expired, 0, nil
+	}
 	confirmCtx, confirmSpan := otel.Tracer("tickets/booking").Start(
-		ctx,
-		"db.confirm_reservations",
-		trace.WithSpanKind(trace.SpanKindClient),
+		ctx, "db.confirm_reservations", trace.WithSpanKind(trace.SpanKindClient),
 	)
 	result, err := db.ExecContext(confirmCtx, `WITH candidates AS (
 		SELECT id FROM reservations WHERE status='active' AND confirmation_at IS NULL AND expires_at > now()
@@ -252,4 +259,54 @@ func Process(ctx context.Context, db *sql.DB) (int64, int64, error) {
 	}
 	confirmed, err := result.RowsAffected()
 	return expired, confirmed, err
+}
+
+type ConfirmationOutcome string
+
+const (
+	ConfirmationApplied        ConfirmationOutcome = "applied"
+	ConfirmationAlreadyApplied ConfirmationOutcome = "already_applied"
+	ConfirmationSkipped        ConfirmationOutcome = "skipped"
+	ConfirmationMissing        ConfirmationOutcome = "missing"
+)
+
+// ConfirmOne processes one booking confirmation. The conditional UPDATE makes
+// redelivery safe; the follow-up SELECT explains why no row was changed.
+func ConfirmOne(ctx context.Context, db *sql.DB, id string) (ConfirmationOutcome, error) {
+	result, err := db.ExecContext(ctx, `UPDATE reservations
+		SET confirmation_at=clock_timestamp()
+		WHERE id=$1 AND status='active' AND confirmation_at IS NULL
+		AND expires_at > clock_timestamp()`, id)
+	if err != nil {
+		return "", err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if changed == 1 {
+		return ConfirmationApplied, nil
+	}
+	if changed != 0 {
+		return "", fmt.Errorf("confirmation changed %d reservations, expected at most one", changed)
+	}
+
+	var status string
+	var alreadyConfirmed, expired bool
+	err = db.QueryRowContext(ctx, `SELECT status, confirmation_at IS NOT NULL,
+		expires_at <= clock_timestamp() FROM reservations WHERE id=$1`, id).
+		Scan(&status, &alreadyConfirmed, &expired)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ConfirmationMissing, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if alreadyConfirmed {
+		return ConfirmationAlreadyApplied, nil
+	}
+	if status != "active" || expired {
+		return ConfirmationSkipped, nil
+	}
+	return "", errors.New("reservation remained confirmable after conditional update; retry")
 }

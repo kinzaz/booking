@@ -28,6 +28,8 @@ scripts/terraform --environment staging-redis output staging_redis_connections
 
 Для read-only проверки `AUTH`, `PING`, `maxmemory-policy` и `maxmemory` без установленного `redis-cli` используй из корня репозитория `python3 scripts/check-staging-redis.py`. Скрипт берёт DNS из Terraform output и пароль из локального файла, передаёт его первой VM по SSH stdin, проверяет TLS с CA и не печатает пароль. На второй VM сетевой доступ и TLS проверяем отдельно через SSH ProxyJump.
 
+Первый учебный опыт Streams: `python3 scripts/check-staging-redis.py --demo-stream`. Он создаёт отдельный Stream с префиксом `tickets:week17:lab:`, добавляет фиктивный `booking_id`, читает задачу группой, показывает pending до/после `XACK` и удаляет учебный Stream. Он не меняет PostgreSQL и не запускает рабочий worker. Если соединение оборвётся до очистки, имя Stream видно в выводе для последующей уборки.
+
 ## Пауза между занятиями
 
 До интеграции приложения в очередь удаление кластера не влияет на существующий polling-воркер. После интеграции сначала остановить публикацию и потребителей либо убедиться, что приложение явно переживает недоступную очередь; зафиксировать незавершённые задачи.

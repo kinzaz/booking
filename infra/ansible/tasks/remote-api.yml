@@ -68,6 +68,7 @@
         content: |
           API_IMAGE={{ api_image | default(tickets_running_api_digest.stdout | trim, true) }}
           MANAGED_POSTGRES_APP_URL=postgres://tickets_app:{{ vault_managed_postgres_app_password | urlencode }}@master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
+          QUEUE_CONFIRMATIONS={{ tickets_queue_enabled | default(false) | bool | lower }}
       no_log: true
       diff: false
 

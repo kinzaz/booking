@@ -25,6 +25,7 @@ services:
       DATABASE_URL: postgres://tickets:tickets@postgres:5432/tickets?sslmode=disable
       BOOKING_TTL: ${BOOKING_TTL:-15m}
       SEED_DEMO: "true"
+      QUEUE_CONFIRMATIONS: "${QUEUE_CONFIRMATIONS:-false}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,6 +41,7 @@ services:
       target: worker
     environment:
       DATABASE_URL: postgres://tickets:tickets@postgres:5432/tickets?sslmode=disable
+      QUEUE_CONFIRMATIONS: "${QUEUE_CONFIRMATIONS:-false}"
     depends_on:
       api:
         condition: service_healthy

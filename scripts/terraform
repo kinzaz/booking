@@ -4,45 +4,88 @@ import getpass
 import json
 import os
 from pathlib import Path
+import secrets
+import string
 import subprocess
 import sys
+import tempfile
 
 root = Path(__file__).resolve().parent.parent
 credentials = root / ".terraform-credentials.json"
 secret_names = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "OS_PASSWORD", "TWC_TOKEN")
+
+
+def load_credentials():
+    try:
+        with credentials.open() as stream:
+            return json.load(stream)
+    except json.JSONDecodeError as error:
+        sys.exit(f"Повреждён JSON в {credentials.name}: строка {error.lineno}, столбец {error.colno}.")
+
+
+def save_credentials(values):
+    descriptor, temporary_name = tempfile.mkstemp(prefix=".terraform-credentials-", dir=root)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w") as stream:
+            json.dump(values, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, credentials)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+
+
 arguments = sys.argv[1:]
 environment_name = "prod"
 if arguments[:1] == ["--environment"]:
-    if len(arguments) < 2 or arguments[1] not in ("prod", "staging"):
-        sys.exit("Используй --environment prod или --environment staging.")
+    if len(arguments) < 2 or arguments[1] not in ("prod", "staging", "staging-redis"):
+        sys.exit("Используй --environment prod, staging или staging-redis.")
     environment_name = arguments[1]
     arguments = arguments[2:]
 terraform_directory = root / {
     "prod": "infra/terraform",
     "staging": "infra/terraform-staging",
+    "staging-redis": "infra/terraform-staging-redis",
 }[environment_name]
 required_secret_names = secret_names if environment_name == "prod" else secret_names[:3]
 
 if arguments == ["configure"]:
     values = {}
+    if credentials.exists():
+        values = load_credentials()
     for name in secret_names:
         value = getpass.getpass(f"{name}: ")
         if not value:
             sys.exit(f"Пустое значение {name}. Настройка прервана.")
         values[name] = value
-    descriptor = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.chmod(credentials, 0o600)
-    with os.fdopen(descriptor, "w") as stream:
-        json.dump(values, stream)
+    save_credentials(values)
     print("Credentials сохранены. Теперь запускай scripts/terraform plan.")
+    sys.exit(0)
+
+if environment_name == "staging-redis" and arguments == ["configure-redis"]:
+    if not credentials.exists():
+        sys.exit("Сначала выполни scripts/terraform configure.")
+    if credentials.stat().st_mode & 0o077:
+        sys.exit("Ограничь права: chmod 600 .terraform-credentials.json")
+    values = load_credentials()
+    if values.get("STAGING_REDIS_PASSWORD"):
+        sys.exit("Пароль Redis уже настроен; повторная генерация изменила бы его в существующем кластере.")
+    alphabet = string.ascii_letters + string.digits + "-_!@#%"
+    required = [secrets.choice(group) for group in (string.ascii_lowercase, string.ascii_uppercase, string.digits, "-_!@#%")]
+    characters = required + [secrets.choice(alphabet) for _ in range(36)]
+    secrets.SystemRandom().shuffle(characters)
+    values["STAGING_REDIS_PASSWORD"] = "".join(characters)
+    save_credentials(values)
+    print("Пароль Redis создан в .terraform-credentials.json (600); значение не выводится.")
     sys.exit(0)
 
 if not credentials.exists():
     sys.exit("Сначала выполни scripts/terraform configure.")
 if credentials.stat().st_mode & 0o077:
     sys.exit("Ограничь права: chmod 600 .terraform-credentials.json")
-with credentials.open() as stream:
-    values = json.load(stream)
+values = load_credentials()
 if any(not values.get(name) for name in required_secret_names):
     sys.exit("Credentials неполные. Выполни scripts/terraform configure.")
 
@@ -57,6 +100,12 @@ environment.update({
 environment.update({name: values[name] for name in required_secret_names})
 if environment_name == "staging":
     environment["TF_VAR_selectel_password"] = values["OS_PASSWORD"]
+if environment_name == "staging-redis":
+    if not values.get("STAGING_REDIS_PASSWORD") and arguments[:1] not in (["init"], ["fmt"], ["validate"]):
+        sys.exit("Сначала выполни scripts/terraform --environment staging-redis configure-redis.")
+    environment["TF_VAR_selectel_password"] = values["OS_PASSWORD"]
+    if values.get("STAGING_REDIS_PASSWORD"):
+        environment["TF_VAR_staging_redis_password"] = values["STAGING_REDIS_PASSWORD"]
 for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN"):
     environment.pop(name, None)
 result = subprocess.run(

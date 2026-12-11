@@ -2,6 +2,7 @@
 .env
 node_modules/
 dist/
+__pycache__/
 /app/bin/
 
 # Terraform
@@ -11,3 +12,5 @@ dist/
 *.tfplan
 # Local Terraform credentials
 /.terraform-credentials.json
+/.terraform-credentials.json.corrupt-*
+/.terraform-credentials-*

@@ -1,0 +1,50 @@
+# Неделя 17: включение и пауза Managed Redis
+
+[Чеклист недели 17](week-17-queue-worker.md) · [Terraform Redis](../../infra/terraform-staging-redis/redis.tf)
+
+Redis вынесен в отдельный Terraform root `infra/terraform-staging-redis` и отдельный state `staging-redis/terraform.tfstate`. Он читает ID существующей staging-подсети из state `staging/terraform.tfstate`, но не управляет VM, PostgreSQL и самой подсетью. Команда `destroy` **только с `--environment staging-redis`** удаляет Redis и его security group. Перед каждым apply/destroy проверяй список ресурсов в plan.
+
+## Конфигурация
+
+- Selectel ru-3, Redis 8, Standard 2 vCPU / 4 ГБ RAM / 30 ГБ SSD, 1 нода.
+- Приватная подсеть staging `10.30.0.0/24`; входящий TLS-порт 6380 только от `10.30.0.10/32` и `10.30.0.20/32`.
+- Секрет Redis создаётся один раз локально в `.terraform-credentials.json` с правами 600 и повторно используется после пересоздания. Значение не выводится в чат, shell history и Terraform output. Terraform state всё равно содержит секрет и требует ограниченного доступа.
+- В форме Selectel 10 декабря 2026 показано 5,59 ₽/ч или 4 081 ₽/мес; счёт зависит от фактического времени существования. Одна нода не даёт HA.
+- В форме Redis 8 по умолчанию показаны `maxmemory=75%` и `noeviction`. После первого создания проверить фактическую политику: при переполнении запись должна завершиться ошибкой, а не незаметным удалением задач.
+
+## Первый запуск
+
+Из корня репозитория; команды выполняет участник:
+
+```bash
+scripts/terraform --environment staging-redis configure-redis
+scripts/terraform --environment staging-redis init
+scripts/terraform --environment staging-redis plan
+scripts/terraform --environment staging-redis apply
+scripts/terraform --environment staging-redis output staging_redis_connections
+```
+
+Перед `apply` убедиться, что plan содержит только новый Redis, security group и два правила, **не** содержит изменений PostgreSQL, VM или сети. Пароль и endpoint не публиковать. После `apply` проверить адрес, TLS и связь с обеих VM; пока эти проверки не выполнены, пункт развёртывания открыт.
+
+Для read-only проверки `AUTH`, `PING`, `maxmemory-policy` и `maxmemory` без установленного `redis-cli` используй из корня репозитория `python3 scripts/check-staging-redis.py`. Скрипт берёт DNS из Terraform output и пароль из локального файла, передаёт его первой VM по SSH stdin, проверяет TLS с CA и не печатает пароль. На второй VM сетевой доступ и TLS проверяем отдельно через SSH ProxyJump.
+
+## Пауза между занятиями
+
+До интеграции приложения в очередь удаление кластера не влияет на существующий polling-воркер. После интеграции сначала остановить публикацию и потребителей либо убедиться, что приложение явно переживает недоступную очередь; зафиксировать незавершённые задачи.
+
+```bash
+scripts/terraform --environment staging-redis plan -destroy
+scripts/terraform --environment staging-redis destroy
+```
+
+В destroy plan должны быть **только** Redis, его security group и два правила. После удаления проверить в панели Selectel, что кластер больше не активен и начисления за него прекратились. Не использовать `scripts/terraform --environment staging destroy`: этот root управляет PostgreSQL, VM и сетью.
+
+## Возобновление
+
+```bash
+scripts/terraform --environment staging-redis plan
+scripts/terraform --environment staging-redis apply
+scripts/terraform --environment staging-redis output staging_redis_connections
+```
+
+Terraform создаст тот же тип кластера и сетевые правила. DNS-адрес/ID могут измениться; заново проверить TLS, приложение и конфигурацию доставки. **Удаление не сохраняет текущие сообщения Redis Streams.** Бэкапы Selectel — отдельный механизм восстановления кластера, не автоматическое продолжение очереди после обычного `apply`. Для непрерывности задач потребуется outbox и повторная публикация неопубликованных/необработанных записей либо явная процедура восстановления из бэкапа. До реализации и проверки этих механизмов удалять Redis с важными незавершёнными задачами нельзя.

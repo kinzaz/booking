@@ -98,8 +98,15 @@ func run(environment string) error {
 	if addr == "" {
 		addr = ":8080"
 	}
+	maxInflight := 0
+	if value := os.Getenv("API_MAX_INFLIGHT"); value != "" {
+		maxInflight, err = strconv.Atoi(value)
+		if err != nil || maxInflight < 0 || maxInflight > 1000 {
+			return errors.New("API_MAX_INFLIGHT must be between 0 and 1000")
+		}
+	}
 	server := &http.Server{
-		Addr: addr, Handler: routes(db, ttl), ReadHeaderTimeout: 5 * time.Second,
+		Addr: addr, Handler: routes(db, ttl, maxInflight), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	done := make(chan error, 1)
@@ -133,6 +140,11 @@ var httpRequestDuration = promauto.NewHistogramVec(
 	[]string{"method", "route", "status"},
 )
 
+var apiOverloadRejected = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "tickets_api_overload_rejected_total",
+	Help: "Booking requests rejected because the API concurrency limit was full.",
+})
+
 type responseRecorder struct {
 	http.ResponseWriter
 	status int
@@ -153,8 +165,24 @@ func (w *responseRecorder) Write(body []byte) (int, error) {
 	return w.ResponseWriter.Write(body)
 }
 
-func routes(db *sql.DB, ttl time.Duration) http.Handler {
+func routes(db *sql.DB, ttl time.Duration, maxInflight int) http.Handler {
 	mux := http.NewServeMux()
+	bookingSlots := make(chan struct{}, maxInflight)
+	limitBooking := func(next http.HandlerFunc) http.HandlerFunc {
+		if maxInflight == 0 {
+			return next
+		}
+		return func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case bookingSlots <- struct{}{}:
+				defer func() { <-bookingSlots }()
+				next(w, r)
+			default:
+				apiOverloadRejected.Inc()
+				jsonResponse(w, http.StatusServiceUnavailable, map[string]string{"error": "сервер занят, повторите запрос"})
+			}
+		}
+	}
 
 	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +202,7 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 		events, err := booking.Events(r.Context(), db)
 		result(w, 200, events, err)
 	})
-	mux.HandleFunc("POST /api/bookings", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/bookings", limitBooking(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Header.Get("Idempotency-Key")
 		if !requestKey.MatchString(key) {
 			result(w, 400, nil, errors.New("укажите ключ идемпотентности"))
@@ -193,11 +221,11 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 		}
 		reservation, err := booking.Create(r.Context(), db, key, input.EventID, input.Quantity, ttl)
 		result(w, 201, reservation, err)
-	})
+	}))
 	for method, action := range map[string]func(context.Context, *sql.DB, string) (booking.Reservation, error){
 		"GET": booking.Get, "DELETE": booking.Cancel,
 	} {
-		mux.HandleFunc(method+" /api/bookings/{id}", func(w http.ResponseWriter, r *http.Request) {
+		handler := func(w http.ResponseWriter, r *http.Request) {
 			id := r.PathValue("id")
 			if !uuid.MatchString(id) {
 				result(w, 400, nil, errors.New("некорректный номер брони"))
@@ -205,7 +233,8 @@ func routes(db *sql.DB, ttl time.Duration) http.Handler {
 			}
 			reservation, err := action(r.Context(), db, id)
 			result(w, 200, reservation, err)
-		})
+		}
+		mux.HandleFunc(method+" /api/bookings/{id}", handler)
 	}
 
 	tracer := otel.Tracer("tickets/api")

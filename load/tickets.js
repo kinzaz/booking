@@ -14,7 +14,7 @@ const profiles = {
     timeUnit: '1s',
     duration: __ENV.DURATION || '30s',
     preAllocatedVUs: 16,
-    maxVUs: 48,
+    maxVUs: Number(__ENV.MAX_VUS || 48),
   },
   catalog_soak: {
     executor: 'constant-arrival-rate',
@@ -44,6 +44,7 @@ const profiles = {
 if (!profiles[profile]) throw new Error('PROFILE must be normal, spike or last');
 
 const successfulBookings = new Counter('successful_bookings');
+const overloadRejections = new Counter('overload_rejections');
 
 export const options = {
   scenarios: { tickets: profiles[profile] },
@@ -61,7 +62,7 @@ export const options = {
 export function setup() {
   const catalog = http.get(base + '/api/events');
   if (catalog.status !== 200) throw new Error('Catalog unavailable');
-  if (profile === 'booking_ab') {
+  if (profile === 'booking_ab' || profile === 'spike') {
     const events = catalog.json();
     const now = Date.now();
 
@@ -85,10 +86,11 @@ export default function ({ run }) {
   const iteration = exec.scenario.iterationInTest;
   if (profile === 'normal' && iteration % 5 !== 0) return;
   let eventId = profile === 'last' ? 'last-seat' : 'night-jazz';
-  if (profile === 'booking_ab') {
+  if (profile === 'booking_ab' || profile === 'spike') {
     eventId = bookingEventIds[iteration % bookingEventIds.length];
   }
-  const expected = profile === 'last' ? [201, 409] : [201];
+  const expected = profile === 'last' ? [201, 409] :
+    (profile === 'booking_ab' && __ENV.ALLOW_OVERLOAD === 'true' ? [201, 503] : [201]);
   const result = http.post(base + '/api/bookings',
       JSON.stringify({ event_id: eventId, quantity: 1 }),
     {
@@ -98,6 +100,7 @@ export default function ({ run }) {
     });
   check(result, { 'booking returned an expected status': response => expected.includes(response.status) });
   successfulBookings.add(result.status === 201 ? 1 : 0);
+  overloadRejections.add(result.status === 503 ? 1 : 0);
   if (result.status === 201 && profile !== 'last') {
     const cancelled = http.del(base + '/api/bookings/' + result.json('id'), null, { tags: { name: 'cancel-booking' } });
     check(cancelled, { 'booking cancelled': response => response.status === 200 });

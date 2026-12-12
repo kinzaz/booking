@@ -31,6 +31,7 @@ services:
     environment:
       DATABASE_URL: "postgres://tickets_app:${PROD_POSTGRES_APP_PASSWORD:?задай PROD_POSTGRES_APP_PASSWORD}@postgres:5432/tickets?sslmode=disable"
       BOOKING_TTL: ${BOOKING_TTL:-15m}
+      API_MAX_INFLIGHT: ${API_MAX_INFLIGHT:-0}
       SEED_DEMO: "false"
       RUN_MIGRATIONS: "false"
       APP_ENV: production

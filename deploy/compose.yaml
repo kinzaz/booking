@@ -24,6 +24,7 @@ services:
     environment:
       DATABASE_URL: postgres://tickets:tickets@postgres:5432/tickets?sslmode=disable
       BOOKING_TTL: ${BOOKING_TTL:-15m}
+      API_MAX_INFLIGHT: ${API_MAX_INFLIGHT:-0}
       SEED_DEMO: "true"
       QUEUE_CONFIRMATIONS: "${QUEUE_CONFIRMATIONS:-false}"
     depends_on:

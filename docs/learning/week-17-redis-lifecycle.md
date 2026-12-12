@@ -32,7 +32,9 @@ scripts/terraform --environment staging-redis output staging_redis_connections
 
 ## Пауза между занятиями
 
-До интеграции приложения в очередь удаление кластера не влияет на существующий polling-воркер. После включения очереди сначала вернуть `tickets_queue_enabled: false` и применить staging Ansible: он остановит publisher/consumer, обе API перестанут писать outbox, а polling-worker снова будет подтверждать брони. Убедиться, что fallback-воркер работает и нет активных неподтверждённых броней, прежде чем удалять кластер. Зафиксировать состояние очереди и DLQ: `destroy` удалит их содержимое.
+Если staging должен продолжать принимать брони без Redis, сначала вернуть `tickets_queue_enabled: false` и применить staging Ansible: он остановит publisher/consumer, обе API перестанут писать outbox, а polling-worker снова будет подтверждать брони.
+
+**Если все staging VM тоже замораживаются**, переключать приложение не требуется. Порядок: прекратить пользовательский трафик → остановить обе VM → только после этого удалить Redis. Пока VM остановлены, API, publisher и consumer не создают новых задач. Перед паузой 12 декабря проверены `active_unconfirmed=0` и `unpublished_outbox=0` в managed PostgreSQL. Это снимок состояния, поэтому не создавать новые брони после проверки. Содержимое Redis Streams и DLQ при destroy пропадёт; если там были задачи, они не восстановятся автоматически. Код, PostgreSQL, локальный файл `.terraform-credentials.json` и Terraform state остаются.
 
 ```bash
 scripts/terraform --environment staging-redis plan -destroy
@@ -40,6 +42,8 @@ scripts/terraform --environment staging-redis destroy
 ```
 
 В destroy plan должны быть **только** Redis, его security group и два правила. После удаления проверить в панели Selectel, что кластер больше не активен и начисления за него прекратились. Не использовать `scripts/terraform --environment staging destroy`: этот root управляет PostgreSQL, VM и сетью.
+
+Проверенный `plan -destroy` перед паузой 12 декабря: `0 to add, 0 to change, 4 to destroy` — только `selectel_dbaas_redis_datastore_v1.staging`, `openstack_networking_secgroup_v2.redis` и два `redis_tls` правила. Сами VM и PostgreSQL не перечислены.
 
 ## Возобновление
 
@@ -49,6 +53,6 @@ scripts/terraform --environment staging-redis apply
 scripts/terraform --environment staging-redis output staging_redis_connections
 ```
 
-Terraform создаст тот же тип кластера и сетевые правила. DNS-адрес/ID могут измениться: обновить `staging_redis_addr` в Ansible, заново проверить TLS/AUTH и `INFO memory`. Пароль останется прежним, если локальный `.terraform-credentials.json` сохранён.
+Если VM были заморожены с `tickets_queue_enabled: true`, **сначала создать Redis**, а затем возвращать VM в работу. Terraform создаст тот же тип кластера и сетевые правила. DNS-адрес/ID могут измениться: обновить `staging_redis_addr` в Ansible, заново проверить TLS/AUTH и `INFO memory`, применить Ansible после запуска VM. Пароль останется прежним, если локальный `.terraform-credentials.json` сохранён.
 
 **Удаление не сохраняет сообщения Redis Streams и DLQ.** Outbox-строки с `published_at` уже заполненным сами повторно не публикуются. Перед включением очереди после пересоздания нужно вернуть `published_at=NULL` для активных неподтверждённых броней и дать издателю опубликовать их заново. Предикат восстановления: `status='active' AND confirmation_at IS NULL AND expires_at > clock_timestamp()`; обновлять только связанные outbox-строки. Проверить количество кандидатов до UPDATE и состояние после публикации. Если fallback polling-worker уже подтвердил все такие брони, кандидатов будет 0. Бэкапы Selectel — отдельный механизм восстановления кластера, не автоматическое продолжение очереди после обычного `apply`. До проверки этой процедуры не удалять Redis с важными незавершёнными задачами.

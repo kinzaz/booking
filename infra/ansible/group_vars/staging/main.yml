@@ -14,4 +14,4 @@ tickets_haproxy_config: haproxy.staging.cfg
 tickets_nginx_config: nginx.staging.conf
 tickets_remote_api_enabled: true
 tickets_queue_enabled: true
-staging_redis_addr: master.21988190-3836-4082-8992-48a9509c8f3f.c.dbaas.selcloud.ru:6380
+staging_redis_addr: master.fea90be4-a80b-44f6-831d-d6929f323d84.c.dbaas.selcloud.ru:6380

@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tickets-worker
+  namespace: tickets-week19
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tickets-worker
+  template:
+    metadata:
+      labels:
+        app: tickets-worker
+    spec:
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: worker
+          image: tickets-worker:week19
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef:
+                name: tickets-common
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: password
+            - name: DATABASE_URL
+              value: "postgres://tickets:$(POSTGRES_PASSWORD)@postgres:5432/tickets?sslmode=disable"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi

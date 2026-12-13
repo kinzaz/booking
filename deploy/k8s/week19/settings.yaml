@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tickets-common
+  namespace: tickets-week19
+data:
+  APP_ENV: "local-k8s"
+  QUEUE_CONFIRMATIONS: "false"

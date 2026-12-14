@@ -5,8 +5,9 @@ resource "openstack_networking_secgroup_v2" "staging_postgres" {
 
 resource "openstack_networking_secgroup_rule_v2" "staging_postgres" {
   for_each = {
-    main_vm = "10.30.0.10/32"
-    api_vm  = "10.30.0.20/32"
+    main_vm   = "10.30.0.10/32"
+    api_vm    = "10.30.0.20/32"
+    k8s_nodes = "10.31.0.0/24"
   }
 
   security_group_id = openstack_networking_secgroup_v2.staging_postgres.id

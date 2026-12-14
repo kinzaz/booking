@@ -183,8 +183,8 @@
       GRAFANA_ADMIN_PASSWORD={{ vault_grafana_admin_password }}
       {% endif %}
       {% if inventory_hostname in groups.get('staging', []) %}
-      MANAGED_POSTGRES_APP_URL=postgres://tickets_app:{{ vault_managed_postgres_app_password | urlencode }}@master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
-      MANAGED_POSTGRES_MIGRATE_URL=postgres://tickets:{{ vault_managed_postgres_owner_password | urlencode }}@master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
+      MANAGED_POSTGRES_APP_URL=postgres://tickets_app:{{ vault_managed_postgres_app_password | urlencode }}@{{ managed_postgres_host }}:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
+      MANAGED_POSTGRES_MIGRATE_URL=postgres://tickets:{{ vault_managed_postgres_owner_password | urlencode }}@{{ managed_postgres_host }}:5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem
       QUEUE_CONFIRMATIONS={{ tickets_queue_enabled | default(false) | bool | lower }}
       {% if tickets_queue_enabled | default(false) | bool %}
       STAGING_REDIS_ADDR={{ staging_redis_addr }}

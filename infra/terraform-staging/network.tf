@@ -9,8 +9,14 @@ resource "openstack_networking_subnet_v2" "staging_api" {
   ip_version  = 4
   enable_dhcp = true
 
-  # This is an additional interface for API-to-DB traffic, not a new default route.
-  no_gateway = true
+  allocation_pool {
+    start = "10.30.0.2"
+    end   = "10.30.0.252"
+  }
+
+  # A gateway is needed to route traffic from the week 20 Kubernetes subnet.
+  # Existing staging VM interfaces use no DHCP routes on this network.
+  gateway_ip = "10.30.0.253"
 }
 
 output "staging_api_network_id" {

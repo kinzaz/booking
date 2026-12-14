@@ -1,0 +1,55 @@
+- name: Проверить скачивание приватного образа API
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_kubeconfig: "{{ lookup('ansible.builtin.env', 'TICKETS_KUBECONFIG') }}"
+    week20_namespace: tickets-week20
+    week20_pull_test_name: tickets-api-pull-test
+    week20_api_image: cr.selcloud.ru/tickets-lab/tickets-api@sha256:cbba101f1a741502ccb6867b52448b3556a38e74b95a42a269af73794c1fe2a2
+
+  tasks:
+    - name: Проверить kubeconfig
+      ansible.builtin.assert:
+        that:
+          - week20_kubeconfig | length > 0
+          - week20_kubeconfig is file
+
+    - name: Запустить короткую Job из приватного образа
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: "{{ week20_pull_test_name }}"
+            namespace: "{{ week20_namespace }}"
+          spec:
+            ttlSecondsAfterFinished: 300
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: pull-test
+                    image: "{{ week20_api_image }}"
+                    imagePullPolicy: Always
+                    command: ["/bin/sh", "-c", "echo image-pull-ok"]
+
+    - name: Дождаться успешного завершения Job
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: "{{ week20_pull_test_name }}"
+        wait: true
+        wait_condition:
+          type: Complete
+          status: "True"
+        wait_timeout: 120
+

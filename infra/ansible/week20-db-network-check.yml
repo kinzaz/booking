@@ -1,0 +1,77 @@
+- name: Проверить DNS и TCP до managed PostgreSQL из Pod
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_kubeconfig: "{{ lookup('ansible.builtin.env', 'TICKETS_KUBECONFIG') }}"
+    week20_namespace: tickets-week20
+    week20_job_name: tickets-db-network-check-new-db
+    week20_api_image: cr.selcloud.ru/tickets-lab/tickets-api@sha256:cbba101f1a741502ccb6867b52448b3556a38e74b95a42a269af73794c1fe2a2
+
+  tasks:
+    - name: Проверить kubeconfig
+      ansible.builtin.assert:
+        that:
+          - week20_kubeconfig | length > 0
+          - week20_kubeconfig is file
+
+    - name: Прочитать актуальный адрес PostgreSQL из Terraform state
+      ansible.builtin.command:
+        argv:
+          - "{{ playbook_dir }}/../../scripts/terraform"
+          - --environment
+          - staging
+          - output
+          - -json
+          - staging_postgres_connections
+      register: week20_db_connections
+      changed_when: false
+
+    - name: Выбрать адрес master
+      ansible.builtin.set_fact:
+        week20_db_host: "{{ (week20_db_connections.stdout | from_json).master }}"
+
+    - name: Создать короткую диагностическую Job
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: "{{ week20_job_name }}"
+            namespace: "{{ week20_namespace }}"
+          spec:
+            ttlSecondsAfterFinished: 600
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: check
+                    image: "{{ week20_api_image }}"
+                    imagePullPolicy: Always
+                    command: ["/bin/sh", "-c"]
+                    args:
+                      - |
+                        echo '--- DNS ---'
+                        nslookup "{{ week20_db_host }}"
+                        echo '--- TCP 5432 ---'
+                        nc -z -w 5 "{{ week20_db_host }}" 5432
+                        echo "tcp_exit=$?"
+
+    - name: Дождаться завершения диагностики
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: "{{ week20_job_name }}"
+        wait: true
+        wait_condition:
+          type: Complete
+          status: "True"
+        wait_timeout: 120

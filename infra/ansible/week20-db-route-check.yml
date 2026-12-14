@@ -1,0 +1,63 @@
+- name: Проверить роутер и ответ TCP до PostgreSQL
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_kubeconfig: "{{ lookup('ansible.builtin.env', 'TICKETS_KUBECONFIG') }}"
+    week20_namespace: tickets-week20
+    week20_api_image: cr.selcloud.ru/tickets-lab/tickets-api@sha256:cbba101f1a741502ccb6867b52448b3556a38e74b95a42a269af73794c1fe2a2
+
+  tasks:
+    - name: Проверить kubeconfig
+      ansible.builtin.assert:
+        that:
+          - week20_kubeconfig | length > 0
+          - week20_kubeconfig is file
+
+    - name: Создать Job с сетью ноды
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: tickets-db-route-check
+            namespace: "{{ week20_namespace }}"
+          spec:
+            ttlSecondsAfterFinished: 600
+            backoffLimit: 0
+            template:
+              spec:
+                hostNetwork: true
+                dnsPolicy: ClusterFirstWithHostNet
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: check
+                    image: "{{ week20_api_image }}"
+                    imagePullPolicy: Always
+                    command: ["/bin/sh", "-c"]
+                    args:
+                      - |
+                        echo '--- ROUTER 10.30.0.253 ---'
+                        ping -c 2 -W 2 10.30.0.253
+                        echo "router_ping_exit=$?"
+                        echo '--- DB TCP 5432 ---'
+                        nc -v -z -w 5 10.30.0.254 5432 2>&1
+                        echo "db_tcp_exit=$?"
+
+    - name: Дождаться завершения диагностики
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: tickets-db-route-check
+        wait: true
+        wait_condition:
+          type: Complete
+          status: "True"
+        wait_timeout: 120

@@ -1,0 +1,276 @@
+- name: Выдать права runtime-роли и проверить вход в PostgreSQL
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_prompt:
+    - name: week20_db_owner_password
+      prompt: Пароль PostgreSQL пользователя tickets (owner)
+      private: true
+    - name: week20_db_app_password
+      prompt: Пароль PostgreSQL пользователя tickets_app (runtime)
+      private: true
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_kubeconfig: "{{ lookup('ansible.builtin.env', 'TICKETS_KUBECONFIG') }}"
+    week20_namespace: tickets-week20
+
+  tasks:
+    - name: Проверить kubeconfig
+      ansible.builtin.assert:
+        that:
+          - week20_kubeconfig | length > 0
+          - week20_kubeconfig is file
+
+    - name: Прочитать актуальный адрес PostgreSQL из Terraform state
+      ansible.builtin.command:
+        argv:
+          - "{{ playbook_dir }}/../../scripts/terraform"
+          - --environment
+          - staging
+          - output
+          - -json
+          - staging_postgres_connections
+      register: week20_db_connections
+      changed_when: false
+
+    - name: Определить адрес БД и имена Job
+      ansible.builtin.set_fact:
+        week20_db_host: "{{ (week20_db_connections.stdout | from_json).master }}"
+        week20_grant_job: "tickets-db-grant-{{ (week20_db_connections.stdout | from_json).master.split('.')[1][:8] }}"
+        week20_verify_job: "tickets-db-verify-{{ (week20_db_connections.stdout | from_json).master.split('.')[1][:8] }}"
+
+    - name: Получить корневой сертификат managed PostgreSQL
+      ansible.builtin.uri:
+        url: https://storage.dbaas.selcloud.ru/CA.pem
+        method: GET
+        use_netrc: false
+        ca_path: "{{ lookup('ansible.builtin.env', 'TICKETS_CA_BUNDLE') }}"
+        return_content: true
+        status_code: 200
+      register: week20_db_ca
+
+    - name: Восстановить публичный CA в ConfigMap
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: tickets-db-ca
+            namespace: "{{ week20_namespace }}"
+          data:
+            CA.pem: "{{ week20_db_ca.content }}"
+
+    - name: Сохранить SQL с правами в ConfigMap
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: tickets-db-grants-sql
+            namespace: "{{ week20_namespace }}"
+          data:
+            grants.sql: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../deploy/postgres/managed-runtime-grants.sql') }}"
+
+    - name: Сохранить пароль owner для короткой Job
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: tickets-db-owner
+            namespace: "{{ week20_namespace }}"
+          type: Opaque
+          data:
+            password: "{{ week20_db_owner_password | b64encode }}"
+      no_log: true
+
+    - name: Удалить старую проверку выдачи прав перед повторным запуском
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: absent
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: "{{ week20_grant_job }}"
+        wait: true
+        wait_timeout: 60
+
+    - name: Выдать права на таблицы одной Job
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: "{{ week20_grant_job }}"
+            namespace: "{{ week20_namespace }}"
+          spec:
+            ttlSecondsAfterFinished: 600
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: grant
+                    image: postgres:16-alpine
+                    env:
+                      - name: PGHOST
+                        value: "{{ week20_db_host }}"
+                      - name: PGPORT
+                        value: "5432"
+                      - name: PGUSER
+                        value: tickets
+                      - name: PGDATABASE
+                        value: tickets
+                      - name: PGSSLMODE
+                        value: verify-full
+                      - name: PGSSLROOTCERT
+                        value: /etc/ssl/certs/selectel-dbaas-ca.pem
+                      - name: PGPASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: tickets-db-owner
+                            key: password
+                    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/sql/grants.sql"]
+                    volumeMounts:
+                      - name: db-ca
+                        mountPath: /etc/ssl/certs/selectel-dbaas-ca.pem
+                        subPath: CA.pem
+                        readOnly: true
+                      - name: grants-sql
+                        mountPath: /sql/grants.sql
+                        subPath: grants.sql
+                        readOnly: true
+                volumes:
+                  - name: db-ca
+                    configMap:
+                      name: tickets-db-ca
+                  - name: grants-sql
+                    configMap:
+                      name: tickets-db-grants-sql
+
+    - name: Дождаться выдачи прав
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: "{{ week20_grant_job }}"
+        wait: true
+        wait_condition:
+          type: Complete
+          status: "True"
+        wait_timeout: 180
+
+    - name: Сохранить runtime-подключение в Kubernetes Secret
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: tickets-db-runtime
+            namespace: "{{ week20_namespace }}"
+          type: Opaque
+          data:
+            password: "{{ week20_db_app_password | b64encode }}"
+            database_url: >-
+              {{ ('postgres://tickets_app:' ~ (week20_db_app_password | urlencode) ~ '@' ~ week20_db_host ~ ':5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem') | b64encode }}
+      no_log: true
+
+    - name: Удалить старую проверку runtime-роли перед повторным запуском
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: absent
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: "{{ week20_verify_job }}"
+        wait: true
+        wait_timeout: 60
+
+    - name: Проверить вход runtime-роли и чтение таблицы
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: "{{ week20_verify_job }}"
+            namespace: "{{ week20_namespace }}"
+          spec:
+            ttlSecondsAfterFinished: 600
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: verify
+                    image: postgres:16-alpine
+                    env:
+                      - name: PGHOST
+                        value: "{{ week20_db_host }}"
+                      - name: PGPORT
+                        value: "5432"
+                      - name: PGUSER
+                        value: tickets_app
+                      - name: PGDATABASE
+                        value: tickets
+                      - name: PGSSLMODE
+                        value: verify-full
+                      - name: PGSSLROOTCERT
+                        value: /etc/ssl/certs/selectel-dbaas-ca.pem
+                      - name: PGPASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: tickets-db-runtime
+                            key: password
+                    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c", "SELECT 1 FROM public.events LIMIT 0"]
+                    volumeMounts:
+                      - name: db-ca
+                        mountPath: /etc/ssl/certs/selectel-dbaas-ca.pem
+                        subPath: CA.pem
+                        readOnly: true
+                volumes:
+                  - name: db-ca
+                    configMap:
+                      name: tickets-db-ca
+
+    - name: Дождаться успешной проверки runtime-роли
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: "{{ week20_verify_job }}"
+        wait: true
+        wait_condition:
+          type: Complete
+          status: "True"
+        wait_timeout: 180
+
+    - name: Удалить owner Secret после миграции и выдачи прав
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: absent
+        api_version: v1
+        kind: Secret
+        namespace: "{{ week20_namespace }}"
+        name: tickets-db-owner
+
+    - name: Показать безопасный итог
+      ansible.builtin.debug:
+        msg: "Права выданы, TLS и чтение таблицы проверены; Job={{ week20_verify_job }}"

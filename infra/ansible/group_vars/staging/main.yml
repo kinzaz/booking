@@ -1,4 +1,5 @@
 tickets_dir: /opt/tickets-staging
+managed_postgres_host: master.2623a1cb-95f5-405a-a885-9c0f1d98d6a7.c.dbaas.selcloud.ru
 tickets_compose_file: compose.staging.yaml
 tickets_password_variable: POSTGRES_PASSWORD
 tickets_separate_migrations: false

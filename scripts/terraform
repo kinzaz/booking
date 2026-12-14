@@ -40,14 +40,15 @@ def save_credentials(values):
 arguments = sys.argv[1:]
 environment_name = "prod"
 if arguments[:1] == ["--environment"]:
-    if len(arguments) < 2 or arguments[1] not in ("prod", "staging", "staging-redis"):
-        sys.exit("Используй --environment prod, staging или staging-redis.")
+    if len(arguments) < 2 or arguments[1] not in ("prod", "staging", "staging-redis", "week20-mks"):
+        sys.exit("Используй --environment prod, staging, staging-redis или week20-mks.")
     environment_name = arguments[1]
     arguments = arguments[2:]
 terraform_directory = root / {
     "prod": "infra/terraform",
     "staging": "infra/terraform-staging",
     "staging-redis": "infra/terraform-staging-redis",
+    "week20-mks": "infra/terraform-week20-mks",
 }[environment_name]
 required_secret_names = secret_names if environment_name == "prod" else secret_names[:3]
 
@@ -98,7 +99,7 @@ environment.update({
     "OS_USERNAME": "terraform-lab",
 })
 environment.update({name: values[name] for name in required_secret_names})
-if environment_name == "staging":
+if environment_name in ("staging", "week20-mks"):
     environment["TF_VAR_selectel_password"] = values["OS_PASSWORD"]
 if environment_name == "staging-redis":
     if not values.get("STAGING_REDIS_PASSWORD") and arguments[:1] not in (["init"], ["fmt"], ["validate"]):

@@ -1,0 +1,58 @@
+- name: Выяснить владельца адреса шлюза staging-подсети
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_ca_bundle: "{{ lookup('ansible.builtin.env', 'TICKETS_CA_BUNDLE') }}"
+
+  tasks:
+    - name: Получить проектный токен Selectel
+      ansible.builtin.uri:
+        url: https://cloud.api.selcloud.ru/identity/v3/auth/tokens
+        method: POST
+        use_netrc: false
+        ca_path: "{{ week20_ca_bundle }}"
+        body_format: json
+        body:
+          auth:
+            identity:
+              methods: [password]
+              password:
+                user:
+                  name: "{{ lookup('ansible.builtin.env', 'OS_USERNAME') }}"
+                  domain: { name: "{{ lookup('ansible.builtin.env', 'OS_USER_DOMAIN_NAME') }}" }
+                  password: "{{ lookup('ansible.builtin.env', 'OS_PASSWORD') }}"
+            scope:
+              project:
+                id: "{{ lookup('ansible.builtin.env', 'OS_PROJECT_ID') }}"
+        status_code: 201
+      register: week20_selectel_auth
+      no_log: true
+
+    - name: Прочитать порты staging-сети
+      ansible.builtin.uri:
+        url: https://ru-3.cloud.api.selcloud.ru/network/v2.0/ports?network_id=332b3be7-8de0-406a-aff7-8aa96d5a9028
+        method: GET
+        use_netrc: false
+        ca_path: "{{ week20_ca_bundle }}"
+        headers:
+          X-Auth-Token: "{{ week20_selectel_auth.x_subject_token }}"
+        status_code: 200
+      register: week20_network_ports
+      no_log: true
+
+    - name: Показать занятые IP и владельцев портов
+      ansible.builtin.debug:
+        msg: >-
+          fixed_ips={{ week20_network_ports.json.ports
+             | map(attribute='fixed_ips') | list }}
+          owners={{ week20_network_ports.json.ports
+             | map(attribute='device_owner') | list }}
+          port_ids={{ week20_network_ports.json.ports
+             | map(attribute='id') | list }}
+          security_groups={{ week20_network_ports.json.ports
+             | map(attribute='security_groups') | list }}
+          port_security_enabled={{ week20_network_ports.json.ports
+             | map(attribute='port_security_enabled') | list }}

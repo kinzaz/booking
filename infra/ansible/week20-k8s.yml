@@ -1,0 +1,339 @@
+- name: Настроить учебное приложение в Managed Kubernetes
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_kubeconfig: "{{ lookup('ansible.builtin.env', 'TICKETS_KUBECONFIG') }}"
+    week20_namespace: tickets-week20
+    week20_cluster_id: "{{ lookup('ansible.builtin.env', 'TICKETS_CLUSTER_ID') }}"
+    week20_registry_id: 2af0ef2c-244f-4988-a4e8-f22685af67c2
+    week20_api_image: cr.selcloud.ru/tickets-lab/tickets-api@sha256:cbba101f1a741502ccb6867b52448b3556a38e74b95a42a269af73794c1fe2a2
+    week20_worker_image: cr.selcloud.ru/tickets-lab/tickets-worker:a2c7b111f6a51add96d88189d580f177dcb15b68
+
+  pre_tasks:
+    - name: Проверить путь к kubeconfig
+      tags: always
+      ansible.builtin.assert:
+        that:
+          - ansible_python_interpreter is file
+          - week20_kubeconfig | length > 0
+          - week20_kubeconfig is file
+          - week20_cluster_id | length > 0
+        fail_msg: Создай .venv-k8s и задай TICKETS_KUBECONFIG с путём к kubeconfig.
+
+    - name: Прочитать узлы целевого кластера
+      tags: always
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: v1
+        kind: Node
+      register: week20_nodes
+
+    - name: Проверить, что выбран именно учебный кластер
+      tags: always
+      ansible.builtin.assert:
+        that:
+          - week20_nodes.resources | length > 0
+          - >-
+            week20_nodes.resources
+            | map(attribute='metadata.name')
+            | select('match', '^tickets-week20-node-')
+            | list | length > 0
+        fail_msg: В kubeconfig нет ноды tickets-week20; применение остановлено.
+
+  tasks:
+    - name: Получить проектный токен Selectel
+      tags: bootstrap
+      ansible.builtin.uri:
+        url: https://cloud.api.selcloud.ru/identity/v3/auth/tokens
+        use_netrc: false
+        ca_path: "{{ lookup('ansible.builtin.env', 'TICKETS_CA_BUNDLE') }}"
+        method: POST
+        body_format: json
+        body:
+          auth:
+            identity:
+              methods: [password]
+              password:
+                user:
+                  name: "{{ lookup('ansible.builtin.env', 'OS_USERNAME') }}"
+                  domain: { name: "{{ lookup('ansible.builtin.env', 'OS_USER_DOMAIN_NAME') }}" }
+                  password: "{{ lookup('ansible.builtin.env', 'OS_PASSWORD') }}"
+            scope:
+              project:
+                id: "{{ lookup('ansible.builtin.env', 'OS_PROJECT_ID') }}"
+        status_code: 201
+      register: week20_selectel_auth
+      no_log: true
+
+    - name: Прочитать интеграции реестров кластера
+      tags: bootstrap
+      ansible.builtin.uri:
+        url: "https://ru-3.mks.selcloud.ru/v2/clusters/{{ week20_cluster_id }}/registries"
+        use_netrc: false
+        ca_path: "{{ lookup('ansible.builtin.env', 'TICKETS_CA_BUNDLE') }}"
+        method: GET
+        headers:
+          X-Auth-Token: "{{ week20_selectel_auth.x_subject_token }}"
+        status_code: 200
+      register: week20_registry_integrations
+      no_log: true
+
+    - name: Подключить Container Registry к кластеру
+      tags: bootstrap
+      ansible.builtin.uri:
+        url: "https://ru-3.mks.selcloud.ru/v2/clusters/{{ week20_cluster_id }}/registries"
+        use_netrc: false
+        ca_path: "{{ lookup('ansible.builtin.env', 'TICKETS_CA_BUNDLE') }}"
+        method: POST
+        body_format: json
+        headers:
+          X-Auth-Token: "{{ week20_selectel_auth.x_subject_token }}"
+        body:
+          registries:
+            - id: "{{ week20_registry_id }}"
+        status_code: 201
+      when: week20_registry_id not in (week20_registry_integrations.json | to_json)
+      no_log: true
+
+    - name: Создать namespace приложения
+      tags: bootstrap
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ week20_namespace }}"
+            labels:
+              app.kubernetes.io/part-of: tickets
+              app.kubernetes.io/managed-by: ansible
+
+    - name: Проверить namespace через Kubernetes API
+      tags: bootstrap
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: v1
+        kind: Namespace
+        name: "{{ week20_namespace }}"
+      register: week20_namespace_info
+
+    - name: Подтвердить наличие namespace
+      tags: bootstrap
+      ansible.builtin.assert:
+        that:
+          - week20_namespace_info.resources | length == 1
+          - week20_namespace_info.resources[0].status.phase == 'Active'
+
+    - name: Настроить несекретные параметры приложения
+      tags: bootstrap
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: tickets-common
+            namespace: "{{ week20_namespace }}"
+          data:
+            APP_ENV: selectel-k8s
+            QUEUE_CONFIRMATIONS: "false"
+
+    - name: Проверить наличие runtime-секрета и CA
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: v1
+        kind: "{{ item.kind }}"
+        namespace: "{{ week20_namespace }}"
+        name: "{{ item.name }}"
+      loop:
+        - { kind: Secret, name: tickets-db-runtime }
+        - { kind: ConfigMap, name: tickets-db-ca }
+      register: week20_db_config
+      no_log: true
+
+    - name: Подтвердить готовность конфигурации БД
+      ansible.builtin.assert:
+        that:
+          - week20_db_config.results[0].resources | length == 1
+          - week20_db_config.results[1].resources | length == 1
+        fail_msg: Сначала выполни --migrate-db и --grant-db.
+
+    - name: Создать внутренний Service API
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: tickets-api
+            namespace: "{{ week20_namespace }}"
+          spec:
+            type: ClusterIP
+            selector:
+              app: tickets-api
+            ports:
+              - name: http
+                port: 80
+                targetPort: 8080
+
+    - name: Развернуть две реплики API
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: tickets-api
+            namespace: "{{ week20_namespace }}"
+          spec:
+            replicas: 2
+            selector:
+              matchLabels:
+                app: tickets-api
+            template:
+              metadata:
+                labels:
+                  app: tickets-api
+              spec:
+                automountServiceAccountToken: false
+                containers:
+                  - name: api
+                    image: "{{ week20_api_image }}"
+                    imagePullPolicy: Always
+                    envFrom:
+                      - configMapRef:
+                          name: tickets-common
+                    env:
+                      - name: DATABASE_URL
+                        valueFrom:
+                          secretKeyRef:
+                            name: tickets-db-runtime
+                            key: database_url
+                      - name: RUN_MIGRATIONS
+                        value: "false"
+                      - name: SEED_DEMO
+                        value: "false"
+                    ports:
+                      - name: http
+                        containerPort: 8080
+                    startupProbe:
+                      httpGet:
+                        path: /health
+                        port: http
+                      periodSeconds: 2
+                      failureThreshold: 30
+                    readinessProbe:
+                      httpGet:
+                        path: /ready
+                        port: http
+                      periodSeconds: 2
+                      timeoutSeconds: 2
+                    livenessProbe:
+                      httpGet:
+                        path: /health
+                        port: http
+                      periodSeconds: 10
+                      failureThreshold: 3
+                    resources:
+                      requests:
+                        cpu: 100m
+                        memory: 64Mi
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+                    volumeMounts:
+                      - name: db-ca
+                        mountPath: /etc/ssl/certs/selectel-dbaas-ca.pem
+                        subPath: CA.pem
+                        readOnly: true
+                volumes:
+                  - name: db-ca
+                    configMap:
+                      name: tickets-db-ca
+
+    - name: Дождаться доступности API
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ week20_namespace }}"
+        name: tickets-api
+        wait: true
+        wait_condition:
+          type: Available
+          status: "True"
+        wait_timeout: 180
+
+    - name: Развернуть polling worker
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: tickets-worker
+            namespace: "{{ week20_namespace }}"
+          spec:
+            replicas: 1
+            strategy:
+              type: Recreate
+            selector:
+              matchLabels:
+                app: tickets-worker
+            template:
+              metadata:
+                labels:
+                  app: tickets-worker
+              spec:
+                automountServiceAccountToken: false
+                terminationGracePeriodSeconds: 15
+                containers:
+                  - name: worker
+                    image: "{{ week20_worker_image }}"
+                    imagePullPolicy: Always
+                    envFrom:
+                      - configMapRef:
+                          name: tickets-common
+                    env:
+                      - name: DATABASE_URL
+                        valueFrom:
+                          secretKeyRef:
+                            name: tickets-db-runtime
+                            key: database_url
+                    resources:
+                      requests:
+                        cpu: 50m
+                        memory: 64Mi
+                      limits:
+                        cpu: 250m
+                        memory: 256Mi
+                    volumeMounts:
+                      - name: db-ca
+                        mountPath: /etc/ssl/certs/selectel-dbaas-ca.pem
+                        subPath: CA.pem
+                        readOnly: true
+                volumes:
+                  - name: db-ca
+                    configMap:
+                      name: tickets-db-ca
+
+    - name: Дождаться доступности worker
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ week20_namespace }}"
+        name: tickets-worker
+        wait: true
+        wait_condition:
+          type: Available
+          status: "True"
+        wait_timeout: 180

@@ -1,0 +1,137 @@
+- name: Создать схему в новой managed PostgreSQL
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_prompt:
+    - name: week20_db_owner_password
+      prompt: Пароль PostgreSQL пользователя tickets (owner)
+      private: true
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_kubeconfig: "{{ lookup('ansible.builtin.env', 'TICKETS_KUBECONFIG') }}"
+    week20_namespace: tickets-week20
+    week20_api_image: cr.selcloud.ru/tickets-lab/tickets-api@sha256:cbba101f1a741502ccb6867b52448b3556a38e74b95a42a269af73794c1fe2a2
+
+  tasks:
+    - name: Проверить kubeconfig
+      ansible.builtin.assert:
+        that:
+          - week20_kubeconfig | length > 0
+          - week20_kubeconfig is file
+
+    - name: Прочитать актуальный адрес PostgreSQL из Terraform state
+      ansible.builtin.command:
+        argv:
+          - "{{ playbook_dir }}/../../scripts/terraform"
+          - --environment
+          - staging
+          - output
+          - -json
+          - staging_postgres_connections
+      register: week20_db_connections
+      changed_when: false
+
+    - name: Определить адрес БД и имя Job
+      ansible.builtin.set_fact:
+        week20_db_host: "{{ (week20_db_connections.stdout | from_json).master }}"
+        week20_migration_job: "tickets-db-migrate-{{ (week20_db_connections.stdout | from_json).master.split('.')[1][:8] }}"
+
+    - name: Получить корневой сертификат managed PostgreSQL
+      ansible.builtin.uri:
+        url: https://storage.dbaas.selcloud.ru/CA.pem
+        method: GET
+        use_netrc: false
+        ca_path: "{{ lookup('ansible.builtin.env', 'TICKETS_CA_BUNDLE') }}"
+        return_content: true
+        status_code: 200
+      register: week20_db_ca
+
+    - name: Сохранить публичный CA как ConfigMap
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: tickets-db-ca
+            namespace: "{{ week20_namespace }}"
+          data:
+            CA.pem: "{{ week20_db_ca.content }}"
+
+    - name: Сохранить URL владельца БД только в Kubernetes Secret
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: tickets-db-owner
+            namespace: "{{ week20_namespace }}"
+          type: Opaque
+          data:
+            database_url: >-
+              {{ ('postgres://tickets:' ~ (week20_db_owner_password | urlencode) ~ '@' ~ week20_db_host ~ ':5432/tickets?sslmode=verify-full&sslrootcert=/etc/ssl/certs/selectel-dbaas-ca.pem') | b64encode }}
+      no_log: true
+
+    - name: Запустить одну Job миграции
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: "{{ week20_migration_job }}"
+            namespace: "{{ week20_namespace }}"
+          spec:
+            ttlSecondsAfterFinished: 600
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: migrate
+                    image: "{{ week20_api_image }}"
+                    imagePullPolicy: Always
+                    args: ["migrate"]
+                    env:
+                      - name: DATABASE_URL
+                        valueFrom:
+                          secretKeyRef:
+                            name: tickets-db-owner
+                            key: database_url
+                      - name: APP_ENV
+                        value: selectel-k8s
+                      - name: SEED_DEMO
+                        value: "false"
+                    volumeMounts:
+                      - name: db-ca
+                        mountPath: /etc/ssl/certs/selectel-dbaas-ca.pem
+                        subPath: CA.pem
+                        readOnly: true
+                volumes:
+                  - name: db-ca
+                    configMap:
+                      name: tickets-db-ca
+
+    - name: Дождаться успешной миграции
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: "{{ week20_migration_job }}"
+        wait: true
+        wait_condition:
+          type: Complete
+          status: "True"
+        wait_timeout: 180
+
+    - name: Показать безопасный итог
+      ansible.builtin.debug:
+        msg: "Миграция завершена; Job={{ week20_migration_job }}"

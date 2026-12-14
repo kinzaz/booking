@@ -4,7 +4,6 @@
   gather_facts: false
 
   vars:
-    managed_postgres_host: master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru
     managed_postgres_dir: /opt/tickets-staging
     managed_postgres_dsn: >-
       host={{ managed_postgres_host }} port=5432 dbname=tickets user=tickets

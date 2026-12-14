@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Run the week 20 playbook with local Selectel credentials."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parent.parent
+credentials = root / ".terraform-credentials.json"
+if not credentials.is_file() or credentials.stat().st_mode & 0o077:
+    sys.exit("Нужен файл .terraform-credentials.json с правами 600.")
+try:
+    values = json.loads(credentials.read_text())
+except json.JSONDecodeError:
+    sys.exit("Повреждён JSON в .terraform-credentials.json.")
+if not values.get("OS_PASSWORD"):
+    sys.exit("В .terraform-credentials.json отсутствует OS_PASSWORD.")
+if not os.environ.get("TICKETS_KUBECONFIG"):
+    sys.exit("Задай TICKETS_KUBECONFIG с путём к kubeconfig.")
+
+cluster = subprocess.run(
+    [str(root / "scripts/terraform"), "--environment", "week20-mks", "output", "-raw", "cluster_id"],
+    capture_output=True,
+    text=True,
+    cwd=root,
+)
+if cluster.returncode:
+    sys.exit("Не удалось прочитать cluster_id из отдельного Terraform state недели 20.")
+
+env = os.environ.copy()
+ca_bundle = subprocess.run(
+    [str(root / ".venv-k8s/bin/python"), "-c", "import certifi; print(certifi.where())"],
+    capture_output=True,
+    text=True,
+    cwd=root,
+)
+if ca_bundle.returncode:
+    sys.exit("Не удалось найти CA bundle в .venv-k8s; проверь установку certifi.")
+env.update({
+    "OS_USERNAME": "terraform-lab",
+    "OS_USER_DOMAIN_NAME": "274400",
+    "OS_PROJECT_ID": "f272d78374a04f50a9bbcc6214873c21",
+    "OS_PASSWORD": values["OS_PASSWORD"],
+    "TICKETS_CLUSTER_ID": cluster.stdout.strip(),
+    "TICKETS_CA_BUNDLE": ca_bundle.stdout.strip(),
+})
+special_playbooks = {
+    "--inspect-gateway": "week20-network-inspect.yml",
+    "--migrate-db": "week20-db-migrate.yml",
+    "--grant-db": "week20-db-grants.yml",
+}
+if sys.argv[1:] == ["--bootstrap"]:
+    playbook = "week20-k8s.yml"
+    playbook_args = ["--tags", "bootstrap"]
+elif len(sys.argv) == 2 and sys.argv[1] in special_playbooks:
+    playbook = special_playbooks[sys.argv[1]]
+    playbook_args = []
+else:
+    playbook = "week20-k8s.yml"
+    playbook_args = sys.argv[1:]
+result = subprocess.run(
+    ["ansible-playbook", str(root / "infra/ansible" / playbook), *playbook_args],
+    env=env,
+    cwd=root,
+)
+sys.exit(result.returncode)

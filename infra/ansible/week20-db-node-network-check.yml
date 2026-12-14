@@ -1,0 +1,65 @@
+- name: Проверить TCP до PostgreSQL из сети ноды
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ playbook_dir }}/../../.venv-k8s/bin/python"
+    week20_kubeconfig: "{{ lookup('ansible.builtin.env', 'TICKETS_KUBECONFIG') }}"
+    week20_namespace: tickets-week20
+    week20_db_host: master.04e84a65-88a1-4430-a3eb-0d110bb55e37.c.dbaas.selcloud.ru
+    week20_api_image: cr.selcloud.ru/tickets-lab/tickets-api@sha256:cbba101f1a741502ccb6867b52448b3556a38e74b95a42a269af73794c1fe2a2
+
+  tasks:
+    - name: Проверить kubeconfig
+      ansible.builtin.assert:
+        that:
+          - week20_kubeconfig | length > 0
+          - week20_kubeconfig is file
+
+    - name: Создать Job с сетью ноды
+      kubernetes.core.k8s:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: tickets-db-node-network-check
+            namespace: "{{ week20_namespace }}"
+          spec:
+            ttlSecondsAfterFinished: 600
+            backoffLimit: 0
+            template:
+              spec:
+                hostNetwork: true
+                dnsPolicy: ClusterFirstWithHostNet
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: check
+                    image: "{{ week20_api_image }}"
+                    imagePullPolicy: Always
+                    command: ["/bin/sh", "-c"]
+                    args:
+                      - |
+                        echo '--- ADDRESS ---'
+                        ip -4 addr show
+                        echo '--- ROUTE ---'
+                        ip -4 route get 10.30.0.254
+                        echo '--- TCP 5432 ---'
+                        nc -z -w 5 "{{ week20_db_host }}" 5432
+                        echo "tcp_exit=$?"
+
+    - name: Дождаться завершения диагностики
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ week20_kubeconfig }}"
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ week20_namespace }}"
+        name: tickets-db-node-network-check
+        wait: true
+        wait_condition:
+          type: Complete
+          status: "True"
+        wait_timeout: 120
